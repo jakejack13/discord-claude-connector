@@ -78,7 +78,7 @@ Before you add the bot to a private server, test with a second Discord account t
 
 ### Deploy automatically
 
-Once the connector is live, GitHub can deploy each merge to `main` after the type check and tests pass. A deploy keeps everyone's sign-ins and the settings from step 3, and doesn't need the storage ID.
+Once the connector is live, GitHub can deploy each merge to `main` after the lint, type check and tests pass. A deploy keeps everyone's sign-ins and the settings from step 3, and doesn't need the storage ID.
 
 1. In the Cloudflare dashboard, open [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) and create a token from scratch. Set its scope to **Specified Workers**, choose `discord-claude-connector`, pick the **Editor** role, and add nothing else. Treat this token like the bot token: whoever holds it can replace the connector's code.
 2. In the GitHub repository, open **Settings > Environments** and create an environment named `production`.
@@ -105,8 +105,9 @@ It stores each person's Discord account ID with their sign-in, and never stores 
 ## Development
 
 ```sh
-pnpm test
+pnpm lint
 pnpm typecheck
+pnpm test
 ```
 
 The tests simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `test/deploy.test.ts` runs a deploy against a simulated Cloudflare. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
