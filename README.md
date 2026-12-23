@@ -2,7 +2,12 @@
 
 Lets Claude read messages in one Discord server. It has two tools, `list_channels` and `read_messages`, and only ever sends GET requests to Discord, so it can't post, edit or delete.
 
-It runs on your own computer for now and needs [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io/installation).
+There are two ways to run it:
+
+- **On your own computer**, for you alone, in Claude Code. It reads with the bot's full access.
+- **Hosted on Cloudflare**, for Claude on the web and on mobile. Each person signs in with Discord and can read only what they can read in Discord themselves.
+
+Both need [Node.js](https://nodejs.org) 22.19 or later and [pnpm](https://pnpm.io/installation).
 
 ## 1. Create the bot
 
@@ -30,7 +35,7 @@ cp .env.example .env
 
 Fill in `.env`. To copy the server ID, turn on **Developer Mode** in Discord's settings, then right-click the server name and choose **Copy Server ID**.
 
-`DISCORD_CHANNEL_IDS` is optional. Set it to limit Claude to particular channels and their threads.
+`DISCORD_CHANNEL_IDS` is optional here. Set it to limit Claude to particular channels and their threads.
 
 ## 4. Connect it to Claude Code
 
@@ -42,6 +47,41 @@ claude mcp add --scope user discord -- node --env-file="$PWD/.env" "$PWD/src/mai
 
 Then ask Claude, "What are the latest messages in general?"
 
+## Host it on Cloudflare
+
+You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free plan is enough to start. Do steps 1 and 2 above first.
+
+1. Keep the bot private. In the Discord developer portal, set **Install Link** to **None** on the **Installation** page and save. Then turn off **Public Bot** on the **Bot** page.
+2. Deploy from the project folder:
+
+   ```sh
+   pnpm install
+   pnpm exec wrangler login
+   pnpm run deploy
+   ```
+
+   It prints the connector's address, which ends in `workers.dev`. The connector refuses every request until the next step is done. The first deploy also adds a storage ID to `wrangler.jsonc`; keep that change on your computer and don't commit it.
+3. Add the settings. Each command asks for the value, so it never ends up in a file:
+
+   ```sh
+   pnpm exec wrangler secret put DISCORD_BOT_TOKEN
+   pnpm exec wrangler secret put DISCORD_CLIENT_ID
+   pnpm exec wrangler secret put DISCORD_SERVER_ID
+   pnpm exec wrangler secret put DISCORD_CHANNEL_IDS
+   ```
+
+   `DISCORD_CLIENT_ID` is the Application ID. `DISCORD_CHANNEL_IDS` is required here: list each channel to turn on, separated by commas. Threads follow their channel.
+4. On the **OAuth2** page of the Discord developer portal, add a redirect to the connector's address with `/callback` on the end, and save.
+5. In Claude, open **Customize > Connectors**, add a custom connector with the connector's address and `/mcp` on the end, and sign in with Discord.
+
+Before you turn on a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
+
+### Who can read what
+
+Any member of the server can connect. On every request, the connector asks Discord whether that person is still in the server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
+
+It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days.
+
 ## Development
 
 ```sh
@@ -49,7 +89,7 @@ pnpm test
 pnpm typecheck
 ```
 
-Claude on the web, on mobile and in Duet can't reach a connector on your computer. That needs a hosted HTTPS version with sign-in, which isn't built yet. `src/server.ts` and `src/discord.ts` don't depend on how it is hosted.
+The tests simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
 
 ## License
 
