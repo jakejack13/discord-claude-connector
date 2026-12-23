@@ -2,7 +2,7 @@
 
 Lets Claude read messages in one Discord server. It has two tools, `list_channels` and `read_messages`, and only ever sends GET requests to Discord, so it can't post, edit or delete.
 
-It runs on your own computer for now and needs [Node.js](https://nodejs.org) 22.18 or later.
+It runs on your own computer for now and needs [Node.js](https://nodejs.org) 22.18 or later and [pnpm](https://pnpm.io/installation).
 
 ## 1. Create the bot
 
@@ -24,7 +24,7 @@ https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot&per
 ## 3. Configure it
 
 ```sh
-npm install
+pnpm install
 cp .env.example .env
 ```
 
@@ -45,8 +45,8 @@ Then ask Claude, "What are the latest messages in general?"
 ## Development
 
 ```sh
-npm test
-npm run typecheck
+pnpm test
+pnpm typecheck
 ```
 
 Claude on the web, on mobile and in Duet can't reach a connector on your computer. That needs a hosted HTTPS version with sign-in, which isn't built yet. `src/server.ts` and `src/discord.ts` don't depend on how it is hosted.
