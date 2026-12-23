@@ -81,7 +81,7 @@ Before you turn on a private server, test with a second Discord account that can
 1. Add the bot to it, as in step 2 of the bot setup. This alone turns nothing on.
 2. Run the `DISCORD_SERVER_ID` and `DISCORD_CHANNEL_IDS` commands above again with the full lists. Each replaces the old list, and Cloudflare won't show you the old one, so keep a private copy.
 
-One bot token covers every server, so give an especially sensitive server its own bot and deployment. On the free plan, the bot can be in up to 49 servers before listing them reaches Cloudflare's limit of 50 calls per request.
+One bot token covers every server, so give an especially sensitive server its own bot and deployment. Cloudflare's free plan allows 50 calls per request, which is enough for 49 connected servers.
 
 ### Who can read what
 
