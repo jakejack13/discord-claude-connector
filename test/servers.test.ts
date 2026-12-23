@@ -16,7 +16,10 @@ const open = (server: string) => server.replace("1", "2");
 const hidden = (server: string) => server.replace("1", "3");
 
 const names: Record<string, string> = {
-  [HOME]: "Home", [WORK]: "Work", [PRIVATE]: "Private", [NOT_CONNECTED]: "Not connected",
+  [HOME]: "Home",
+  [WORK]: "Work",
+  [PRIVATE]: "Private",
+  [NOT_CONNECTED]: "Not connected",
 };
 const ALL = Object.keys(names);
 const CONNECTED = [HOME, WORK, PRIVATE, BOT_MISSING];
@@ -36,37 +39,49 @@ function setUp({
     const channels = [
       { id: open(id), type: 0, name: "open", guild_id: id },
       {
-        id: hidden(id), type: 0, name: "hidden", guild_id: id,
+        id: hidden(id),
+        type: 0,
+        name: "hidden",
+        guild_id: id,
         permission_overwrites: [{ id, allow: "0", deny: READ }],
       },
     ];
     routes[`/guilds/${id}`] = {
-      id, owner_id: "1", roles: [{ id, permissions: READ }, { id: ADMIN_ROLE, permissions: id === HOME ? "8" : "0" }],
+      id,
+      owner_id: "1",
+      roles: [
+        { id, permissions: READ },
+        { id: ADMIN_ROLE, permissions: id === HOME ? "8" : "0" },
+      ],
     };
     routes[`/guilds/${id}/channels`] = channels;
     routes[`/guilds/${id}/threads/active`] = { threads: [] };
-    routes[`/guilds/${id}/members/${VIEWER}`] = memberships[id] ? { roles: memberships[id] } : servers !== ALL ? { roles: [] } : undefined;
+    routes[`/guilds/${id}/members/${VIEWER}`] = memberships[id]
+      ? { roles: memberships[id] }
+      : servers !== ALL
+        ? { roles: [] }
+        : undefined;
     for (const channel of channels) {
       routes[`/channels/${channel.id}`] = channel;
       routes[`/channels/${channel.id}/messages`] = [];
     }
   }
   const paths: string[] = [];
-  const discord = new Discord(
-    { token: "t", serverIds, channelIds, viewerId: VIEWER },
-    async (input) => {
-      const path = new URL(String(input)).pathname.replace("/api/v10", "");
-      paths.push(path);
-      return routes[path] ? Response.json(routes[path]) : new Response(null, { status: 404 });
-    },
-  );
+  const discord = new Discord({ token: "t", serverIds, channelIds, viewerId: VIEWER }, async (input) => {
+    const path = new URL(String(input)).pathname.replace("/api/v10", "");
+    paths.push(path);
+    return routes[path] ? Response.json(routes[path]) : new Response(null, { status: 404 });
+  });
   const channelNames = async (id: string) => (await discord.listChannels(id)).map(({ name }) => name);
   const read = (id: string) => discord.readMessages(id, { limit: 1 });
   return { discord, channelNames, read, paths };
 }
 
 test("lists only connected servers the person is in", async () => {
-  assert.deepEqual(await setUp().discord.listServers(), [{ id: HOME, name: "Home" }, { id: WORK, name: "Work" }]);
+  assert.deepEqual(await setUp().discord.listServers(), [
+    { id: HOME, name: "Home" },
+    { id: WORK, name: "Work" },
+  ]);
 });
 
 test("a role in one server gives nothing in another", async () => {
@@ -99,7 +114,10 @@ test("a server's channels stay off until they are listed", async () => {
 
 test("all covers every server the bot is in, with the same checks on the person", async () => {
   const { discord, channelNames, read } = setUp({ serverIds: "all", channelIds: "all" });
-  assert.deepEqual((await discord.listServers()).map(({ name }) => name), ["Home", "Work", "Not connected"]);
+  assert.deepEqual(
+    (await discord.listServers()).map(({ name }) => name),
+    ["Home", "Work", "Not connected"],
+  );
   assert.deepEqual(await channelNames(HOME), ["open", "hidden"]);
   assert.deepEqual(await channelNames(WORK), ["open"]);
   await read(open(NOT_CONNECTED));

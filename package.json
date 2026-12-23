@@ -11,7 +11,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
     "test": "node --test",
-    "lint": "biome lint --error-on-warnings",
+    "lint": "biome check --error-on-warnings",
+    "format": "biome check --write",
     "typecheck": "tsc",
     "deploy": "wrangler deploy"
   },

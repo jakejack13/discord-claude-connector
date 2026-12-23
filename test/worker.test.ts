@@ -24,14 +24,25 @@ const VIEW = String(1n << 10n);
 const channels = [
   { id: OPEN, type: 0, name: "open", guild_id: SERVER },
   {
-    id: STAFF, type: 0, name: "staff", guild_id: SERVER,
-    permission_overwrites: [{ id: SERVER, allow: "0", deny: VIEW }, { id: STAFF_ROLE, allow: VIEW, deny: "0" }],
+    id: STAFF,
+    type: 0,
+    name: "staff",
+    guild_id: SERVER,
+    permission_overwrites: [
+      { id: SERVER, allow: "0", deny: VIEW },
+      { id: STAFF_ROLE, allow: VIEW, deny: "0" },
+    ],
   },
 ];
 const discordApi: Record<string, unknown> = {
   "/users/@me/guilds": [{ id: SERVER, name: "Test server" }],
   [`/guilds/${SERVER}`]: {
-    id: SERVER, owner_id: "1", roles: [{ id: SERVER, permissions: READ }, { id: STAFF_ROLE, permissions: "0" }],
+    id: SERVER,
+    owner_id: "1",
+    roles: [
+      { id: SERVER, permissions: READ },
+      { id: STAFF_ROLE, permissions: "0" },
+    ],
   },
   [`/guilds/${SERVER}/members/${MEMBER}`]: { roles: [] },
   [`/guilds/${SERVER}/members/${STAFF_MEMBER}`]: { roles: [STAFF_ROLE] },
@@ -39,10 +50,18 @@ const discordApi: Record<string, unknown> = {
   [`/guilds/${SERVER}/threads/active`]: { threads: [] },
   [`/channels/${OPEN}`]: channels[0],
   [`/channels/${STAFF}`]: channels[1],
-  [`/channels/${STAFF}/messages`]: [{
-    id: "600000000000000001", type: 0, content: "private words", timestamp: "2026-12-23T12:00:00Z",
-    author: { id: MEMBER, username: "ada-name" }, mentions: [], attachments: [], embeds: [],
-  }],
+  [`/channels/${STAFF}/messages`]: [
+    {
+      id: "600000000000000001",
+      type: 0,
+      content: "private words",
+      timestamp: "2026-12-23T12:00:00Z",
+      author: { id: MEMBER, username: "ada-name" },
+      mentions: [],
+      attachments: [],
+      embeds: [],
+    },
+  ],
 };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("base64url");
@@ -55,7 +74,10 @@ async function outbound(request: Request): Promise<Response> {
   const url = new URL(request.url);
   if (url.hostname !== "discord.com") {
     return Response.json({
-      client_id: url.href, client_name: "Claude <test>", redirect_uris: [REDIRECT], token_endpoint_auth_method: "none",
+      client_id: url.href,
+      client_name: "Claude <test>",
+      redirect_uris: [REDIRECT],
+      token_endpoint_auth_method: "none",
     });
   }
   const path = url.pathname.replace("/api/v10", "");
@@ -73,26 +95,30 @@ async function outbound(request: Request): Promise<Response> {
 let folder: string;
 let worker: Miniflare;
 const logs: string[] = [];
-const options = (bindings: Record<string, string>) => convertV4MiniflareOptions({
-  modules: true,
-  modulesRoot: folder,
-  scriptPath: join(folder, "worker.js"),
-  compatibilityDate: "2026-12-01",
-  compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
-  kvNamespaces: ["OAUTH_KV"],
-  bindings,
-  outboundService: outbound as never,
-  handleStructuredLogs: ({ message }) => logs.push(message),
-});
+const options = (bindings: Record<string, string>) =>
+  convertV4MiniflareOptions({
+    modules: true,
+    modulesRoot: folder,
+    scriptPath: join(folder, "worker.js"),
+    compatibilityDate: "2026-12-01",
+    compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+    kvNamespaces: ["OAUTH_KV"],
+    bindings,
+    outboundService: outbound as never,
+    handleStructuredLogs: ({ message }) => logs.push(message),
+  });
 const settings = {
-  DISCORD_BOT_TOKEN: "bot-token", DISCORD_CLIENT_ID: "1", DISCORD_SERVER_ID: SERVER,
+  DISCORD_BOT_TOKEN: "bot-token",
+  DISCORD_CLIENT_ID: "1",
+  DISCORD_SERVER_ID: SERVER,
   DISCORD_CHANNEL_IDS: `${OPEN},${STAFF}`,
 };
 
 before(() => {
   folder = mkdtempSync(join(tmpdir(), "worker-"));
   execFileSync("pnpm", ["exec", "wrangler", "deploy", "--dry-run", "--outdir", folder], {
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" }, stdio: "pipe",
+    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
+    stdio: "pipe",
   });
   worker = new Miniflare(options(settings));
 });
@@ -109,13 +135,21 @@ const form = (values: Record<string, string>) => ({
   body: String(new URLSearchParams(values)),
 });
 const cookies = (response: { headers: { getSetCookie(): string[] } }) =>
-  response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+  response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
 
 const verifier = "v".repeat(64);
 const authorizePath = (clientId = CLIENT) =>
   `/authorize?${new URLSearchParams({
-    client_id: clientId, redirect_uri: REDIRECT, response_type: "code", state: "s", resource: `${ORIGIN}/mcp`,
-    code_challenge: sha256(verifier), code_challenge_method: "S256",
+    client_id: clientId,
+    redirect_uri: REDIRECT,
+    response_type: "code",
+    state: "s",
+    resource: `${ORIGIN}/mcp`,
+    code_challenge: sha256(verifier),
+    code_challenge_method: "S256",
   })}`;
 
 /** Opens the consent page and approves it. Returns where Discord would send the person back to, and their cookies. */
@@ -136,10 +170,16 @@ async function signIn(userId: string) {
   const back = await send(`/callback?${new URLSearchParams({ code: userId, state })}`, { headers: { cookie } });
   const location = new URL(back.headers.get("location")!);
   assert.equal(location.origin + location.pathname, REDIRECT);
-  const token = await send("/token", form({
-    grant_type: "authorization_code", code: location.searchParams.get("code")!, redirect_uri: REDIRECT,
-    client_id: CLIENT, code_verifier: verifier,
-  }));
+  const token = await send(
+    "/token",
+    form({
+      grant_type: "authorization_code",
+      code: location.searchParams.get("code")!,
+      redirect_uri: REDIRECT,
+      client_id: CLIENT,
+      code_verifier: verifier,
+    }),
+  );
   return (await token.json()) as { access_token: string; refresh_token: string };
 }
 
@@ -147,7 +187,8 @@ async function callTool(token: string, name: string, args = {}) {
   const response = await send("/mcp", {
     method: "POST",
     headers: {
-      authorization: `Bearer ${token}`, "content-type": "application/json",
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
@@ -188,7 +229,9 @@ test("each person gets only the channels they can read in Discord", async () => 
   const member = (await signIn(MEMBER)).access_token;
   const staff = (await signIn(STAFF_MEMBER)).access_token;
   const names = async (token: string) =>
-    JSON.parse((await callTool(token, "list_channels", { server_id: SERVER })).text).map((channel: { name: string }) => channel.name);
+    JSON.parse((await callTool(token, "list_channels", { server_id: SERVER })).text).map(
+      (channel: { name: string }) => channel.name,
+    );
   assert.deepEqual(JSON.parse((await callTool(member, "list_servers")).text), [{ id: SERVER, name: "Test server" }]);
   assert.deepEqual(await names(member), ["open"]);
   assert.deepEqual(await names(staff), ["open", "staff"]);
@@ -215,7 +258,9 @@ test("refuses a callback from a different browser, a changed state or a reused o
 
 test("sends the person back to Claude if they decline in Discord", async () => {
   const { state, cookie } = await approve();
-  const back = await send(`/callback?${new URLSearchParams({ error: "access_denied", state })}`, { headers: { cookie } });
+  const back = await send(`/callback?${new URLSearchParams({ error: "access_denied", state })}`, {
+    headers: { cookie },
+  });
   assert.match(back.headers.get("location")!, /^https:\/\/claude\.ai\/.*error=access_denied/);
 });
 
@@ -223,7 +268,12 @@ test("a refreshed sign-in stays the same person", async () => {
   const { refresh_token } = await signIn(MEMBER);
   const response = await send("/token", form({ grant_type: "refresh_token", refresh_token, client_id: CLIENT }));
   const { access_token } = (await response.json()) as { access_token: string };
-  assert.deepEqual(JSON.parse((await callTool(access_token, "list_channels", { server_id: SERVER })).text).map(({ id }: { id: string }) => id), [OPEN]);
+  assert.deepEqual(
+    JSON.parse((await callTool(access_token, "list_channels", { server_id: SERVER })).text).map(
+      ({ id }: { id: string }) => id,
+    ),
+    [OPEN],
+  );
 });
 
 test("keeps the account ID for 30 days, and nothing else about the person or what they read", async () => {

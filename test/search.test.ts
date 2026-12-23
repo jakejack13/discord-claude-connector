@@ -20,8 +20,14 @@ const channels = [
   { id: CATEGORY, type: 4, name: "Category", guild_id: SERVER },
   { id: OPEN, type: 0, name: "open", guild_id: SERVER },
   {
-    id: STAFF, type: 0, name: "staff", guild_id: SERVER,
-    permission_overwrites: [{ id: SERVER, allow: "0", deny: READ }, { id: STAFF_ROLE, allow: READ, deny: "0" }],
+    id: STAFF,
+    type: 0,
+    name: "staff",
+    guild_id: SERVER,
+    permission_overwrites: [
+      { id: SERVER, allow: "0", deny: READ },
+      { id: STAFF_ROLE, allow: READ, deny: "0" },
+    ],
   },
   { id: FORUM, type: 15, name: "forum", guild_id: SERVER },
 ];
@@ -33,8 +39,15 @@ const threads = [
 
 /** Newer messages have a higher number. */
 const message = (number: number, channel_id: string) => ({
-  id: String(600000000000000000n + BigInt(number)), channel_id, type: 0, content: `message ${number}`,
-  timestamp: "2026-12-23T12:00:00Z", author: { id: VIEWER, username: "ada" }, mentions: [], attachments: [], embeds: [],
+  id: String(600000000000000000n + BigInt(number)),
+  channel_id,
+  type: 0,
+  content: `message ${number}`,
+  timestamp: "2026-12-23T12:00:00Z",
+  author: { id: VIEWER, username: "ada" },
+  mentions: [],
+  attachments: [],
+  embeds: [],
 });
 
 /** With ignoreFilter, Discord returns matches from every channel, whatever the search asked for. */
@@ -58,14 +71,20 @@ function setUp(
       return Response.json({ total_results: matches.length, messages: page.map((match) => [match]), threads });
     }
     const channel = [...channels, ...threads].find(({ id }) => path === `/channels/${id}`);
-    const body = channel ?? {
-      [`/guilds/${SERVER}`]: {
-        id: SERVER, owner_id: "1",
-        roles: [{ id: SERVER, name: "@everyone", permissions: READ }, { id: STAFF_ROLE, name: "Staff", permissions: "0" }],
-      },
-      [`/guilds/${SERVER}/members/${VIEWER}`]: roles && { roles },
-      [`/guilds/${SERVER}/channels`]: channels,
-    }[path];
+    const body =
+      channel ??
+      {
+        [`/guilds/${SERVER}`]: {
+          id: SERVER,
+          owner_id: "1",
+          roles: [
+            { id: SERVER, name: "@everyone", permissions: READ },
+            { id: STAFF_ROLE, name: "Staff", permissions: "0" },
+          ],
+        },
+        [`/guilds/${SERVER}/members/${VIEWER}`]: roles && { roles },
+        [`/guilds/${SERVER}/channels`]: channels,
+      }[path];
     return body ? Response.json(body) : new Response(null, { status: 404 });
   });
   const search = async (options: { channelId?: string; limit?: number; before?: string } = {}, server = SERVER) =>
@@ -73,7 +92,13 @@ function setUp(
   return { discord, search, searches };
 }
 
-const everywhere = [message(5, OPEN), message(4, STAFF), message(3, POST), message(2, STAFF_THREAD), message(1, PRIVATE_THREAD)];
+const everywhere = [
+  message(5, OPEN),
+  message(4, STAFF),
+  message(3, POST),
+  message(2, STAFF_THREAD),
+  message(1, PRIVATE_THREAD),
+];
 
 test("searches only the channels the person can read, and their public threads", async () => {
   const { discord, search, searches } = setUp(everywhere);
@@ -81,7 +106,12 @@ test("searches only the channels the person can read, and their public threads",
   assert.deepEqual(searches[0].getAll("channel_id"), [OPEN, FORUM]);
   const [, post] = await discord.searchMessages(SERVER, "message", { limit: 25 });
   assert.deepEqual([post.channel, post.thread, post.channel_id], ["forum", "post", POST]);
-  assert.deepEqual(await setUp(everywhere, { roles: [STAFF_ROLE] }).search(), ["message 5", "message 4", "message 3", "message 2"]);
+  assert.deepEqual(await setUp(everywhere, { roles: [STAFF_ROLE] }).search(), [
+    "message 5",
+    "message 4",
+    "message 3",
+    "message 2",
+  ]);
 });
 
 test("checks each result again, even if Discord returns more than was asked for", async () => {

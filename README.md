@@ -63,6 +63,8 @@ pnpm typecheck
 pnpm test
 ```
 
+`pnpm lint` also checks formatting. `pnpm format` fixes what it can.
+
 The tests simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `test/deploy.test.ts` runs a deploy against a simulated Cloudflare. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
 
 ## License
