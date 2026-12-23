@@ -61,7 +61,7 @@ async function connect(channelIds: Ids = "all", override?: (url: URL) => Respons
 
 test("offers only read-only tools", async () => {
   const { tools } = await (await connect()).client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "list_archived_threads", "list_pins", "read_messages"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "list_archived_threads", "list_pins", "read_messages", "search_messages"]);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
 });
 
@@ -146,6 +146,24 @@ test("lists pinned messages with when they were pinned", async () => {
   assert.equal(data.has_more, false);
   assert.deepEqual([data.pins[0].pinned_at, data.pins[0].content], [pinned_at, "rules"]);
   assert.equal(requests.at(-1)?.url.searchParams.get("before"), pinned_at);
+});
+
+test("searches, waiting briefly if Discord is still indexing", async () => {
+  let waits = 1;
+  const { call, requests } = await connect("all", (url) => {
+    if (!url.pathname.endsWith("/messages/search")) return undefined;
+    if (waits-- > 0) return Response.json({ code: 110000, retry_after: 0.01 }, { status: 202 });
+    return Response.json({ messages: [[message("600000000000000001", "the plan")]], total_results: 71 });
+  });
+  const search = { server_id: SERVER, query: "plan", after: "2026-12-01T00:00:00Z" };
+  const { data, text } = await call("search_messages", search);
+  assert.deepEqual([data[0].channel, data[0].channel_id, data[0].content], ["general", GENERAL, "the plan"]);
+  assert.doesNotMatch(text, /71/);
+  const { searchParams } = requests.at(-1)!.url;
+  assert.equal(searchParams.get("content"), "plan");
+  assert.equal(searchParams.get("min_id"), toMessageId(search.after));
+  waits = 2;
+  assert.match((await call("search_messages", search)).text, /still preparing/);
 });
 
 test("links to each message", async () => {
