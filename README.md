@@ -80,7 +80,7 @@ Before you turn on a private server, test with a second Discord account that can
 
 Any member of the server can connect. On every request, the connector asks Discord whether that person is still in the server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
 
-It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days.
+It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](PRIVACY.md), and share it with a server's members before you turn the connector on.
 
 ## Development
 

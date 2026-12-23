@@ -38,7 +38,10 @@ const discordApi: Record<string, unknown> = {
   [`/guilds/${SERVER}/threads/active`]: { threads: [] },
   [`/channels/${OPEN}`]: channels[0],
   [`/channels/${STAFF}`]: channels[1],
-  [`/channels/${STAFF}/messages`]: [],
+  [`/channels/${STAFF}/messages`]: [{
+    id: "600000000000000001", type: 0, content: "private words", timestamp: "2026-12-23T12:00:00Z",
+    author: { id: MEMBER, username: "ada-name" }, mentions: [], attachments: [], embeds: [],
+  }],
 };
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("base64url");
@@ -46,7 +49,7 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("bas
 // Set when the browser is sent to Discord, and checked when the Worker exchanges the code.
 let discordChallenge = "";
 
-/** Every request the Worker makes. The sign-in code and token are simply the user's ID. */
+/** Every request the Worker makes. The sign-in code is simply the user's ID, and the token contains it. */
 async function outbound(request: Request): Promise<Response> {
   const url = new URL(request.url);
   if (url.hostname !== "discord.com") {
@@ -59,15 +62,16 @@ async function outbound(request: Request): Promise<Response> {
   if (path === "/oauth2/token") {
     const form = new URLSearchParams(await request.text());
     if (sha256(form.get("code_verifier") ?? "") !== discordChallenge) return new Response(null, { status: 400 });
-    return Response.json({ access_token: form.get("code") });
+    return Response.json({ access_token: `discord-token-${form.get("code")}` });
   }
-  if (path === "/users/@me") return Response.json({ id: authorization?.replace("Bearer ", "") });
+  if (path === "/users/@me") return Response.json({ id: authorization?.replace("Bearer discord-token-", "") });
   if (authorization !== "Bot bot-token") return new Response(null, { status: 401 });
   return discordApi[path] ? Response.json(discordApi[path]) : new Response(null, { status: 404 });
 }
 
 let folder: string;
 let worker: Miniflare;
+const logs: string[] = [];
 const options = (bindings: Record<string, string>) => convertV4MiniflareOptions({
   modules: true,
   modulesRoot: folder,
@@ -77,6 +81,7 @@ const options = (bindings: Record<string, string>) => convertV4MiniflareOptions(
   kvNamespaces: ["OAUTH_KV"],
   bindings,
   outboundService: outbound as never,
+  handleStructuredLogs: ({ message }) => logs.push(message),
 });
 const settings = {
   DISCORD_BOT_TOKEN: "bot-token", DISCORD_CLIENT_ID: "1", DISCORD_SERVER_ID: SERVER,
@@ -217,6 +222,24 @@ test("a refreshed sign-in stays the same person", async () => {
   const response = await send("/token", form({ grant_type: "refresh_token", refresh_token, client_id: CLIENT }));
   const { access_token } = (await response.json()) as { access_token: string };
   assert.deepEqual(JSON.parse((await callTool(access_token, "list_channels")).text).map(({ id }: { id: string }) => id), [OPEN]);
+});
+
+test("keeps the account ID for 30 days, and nothing else about the person or what they read", async () => {
+  const { access_token } = await signIn(STAFF_MEMBER);
+  assert.match((await callTool(access_token, "read_messages", { channel_id: STAFF })).text, /private words/);
+  await send("/callback?code=1&state=wrong");
+
+  const store = await worker.getKVNamespace("OAUTH_KV");
+  const { keys } = await store.list();
+  const values = await Promise.all(keys.map(({ name }) => store.get(name)));
+  const kept = JSON.stringify([keys, values, logs]);
+  for (const secret of ["private words", "ada-name", "staff", "discord-token", "bot-token"]) {
+    assert.ok(!kept.includes(secret), secret);
+  }
+  const withAccount = keys.filter(({ name }, i) => `${name} ${values[i]}`.includes(STAFF_MEMBER));
+  assert.ok(withAccount.length > 0);
+  const limit = Date.now() / 1000 + 30 * 24 * 60 * 60 + 60;
+  assert.ok(withAccount.every(({ expiration }) => expiration && expiration <= limit));
 });
 
 test("does nothing until every setting is filled in", async () => {
