@@ -4,7 +4,7 @@ This covers the hosted version of the Discord Claude connector. Whoever deploys 
 
 ## What it reads
 
-When you ask Claude to read Discord, the connector gets the server list, channel list or messages you asked for from Discord. It covers the servers its owner has added the bot to, unless they have chosen a shorter list. In those servers, it reads a channel only if both the bot and you can open it in Discord. It checks your access on every request.
+When you ask Claude to read Discord, the connector gets the server list, channel list or messages you asked for from Discord. For a search, it sends Discord your search words and the channels you can read. It covers the servers its owner has added the bot to, unless they have chosen a shorter list. In those servers, it reads a channel only if both the bot and you can open it in Discord. It checks your access on every request.
 
 Messages include their authors' display names, the names of attached files, poll results and reaction counts, but not who voted or reacted. Private threads and links to attachments are left out.
 

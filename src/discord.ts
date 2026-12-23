@@ -5,6 +5,7 @@ import { canRead, type Guild, type GuildChannel, type Member } from "./permissio
 const API = "https://discord.com/api/v10";
 const DISCORD_EPOCH = 1420070400000n;
 const MAX_RETRY_SECONDS = 5;
+const MAX_SEARCH_PAGES = 3;
 
 const PRIVATE_THREAD = 12;
 const CHANNEL_TYPES: Record<number, string> = {
@@ -18,6 +19,9 @@ const CHANNEL_TYPES: Record<number, string> = {
   15: "forum",
   16: "media",
 };
+
+const NO_SERVER = "That server does not exist, or is not available through this connector.";
+const NO_CHANNEL = "That channel does not exist, or is not available through this connector.";
 
 /** Forum and media channels hold posts, which are threads, and no messages of their own. */
 const FORUM_TYPES = [15, 16];
@@ -115,6 +119,11 @@ export interface ReadOptions {
   /** A message ID or an ISO 8601 time. */
   before?: string;
   after?: string;
+}
+
+export interface SearchOptions extends ReadOptions {
+  /** Search one channel or thread instead of the whole server. */
+  channelId?: string;
 }
 
 /** Reads a comma-separated list of IDs, or the word "all". */
@@ -232,7 +241,7 @@ export class Discord {
   async listChannels(serverId: string) {
     const access = await this.#getAccess(serverId);
     // The same error whether the server isn't connected or the person isn't in it.
-    if (!access) throw new Error("That server does not exist, or is not available through this connector.");
+    if (!access) throw new Error(NO_SERVER);
 
     const { threads } = await this.#get<{ threads: Channel[] }>(`/guilds/${serverId}/threads/active`);
     const names = new Map(access.channels.map((channel) => [channel.id, channel.name]));
@@ -300,6 +309,50 @@ export class Discord {
     };
   }
 
+  /**
+   * Searches the channels that the viewer can read, newest first. Discord searches with the bot's access, so the
+   * search names those channels, and each result is checked again before it is returned.
+   */
+  async searchMessages(serverId: string, content: string, { channelId, limit, before, after }: SearchOptions) {
+    const opened = channelId ? await this.#openChannel(channelId) : undefined;
+    if (opened && opened.channel.guild_id !== serverId) throw new Error(NO_CHANNEL);
+    const access = opened?.access ?? (await this.#getAccess(serverId));
+    if (!access) throw new Error(NO_SERVER);
+
+    const canRead = (channel: Channel) =>
+      channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && access.canRead(channel);
+    const searched = channelId ? [channelId] : access.channels.filter(canRead).map(({ id }) => id);
+    // Without this, a search that names no channels would cover every channel the bot can read.
+    if (searched.length === 0) return [];
+
+    const query = new URLSearchParams({ content, limit: String(limit) });
+    for (const id of searched) query.append("channel_id", id);
+    if (before) query.set("max_id", toMessageId(before));
+    if (after) query.set("min_id", toMessageId(after));
+
+    const found = [];
+    for (let page = 0; page < MAX_SEARCH_PAGES; page++) {
+      const result = await this.#get<{ messages: Message[][]; threads?: Channel[] }>(
+        `/guilds/${serverId}/messages/search?${query}`,
+      );
+      const messages = result.messages.flat();
+      const readable = messages.flatMap((message) => {
+        const thread = result.threads?.find(({ id }) => id === message.channel_id);
+        const channel = access.channels.find(({ id }) => id === (thread ? thread.parent_id : message.channel_id));
+        // Unknown channels are left out too.
+        if (!channel || !canRead(thread ?? channel)) return [];
+        if (!searched.includes(message.channel_id) && !searched.includes(channel.id)) return [];
+        const place = { channel_id: message.channel_id, channel: channel.name, thread: thread?.name };
+        return [{ ...place, ...formatMessage(message, access.names) }];
+      });
+      found.push(...readable);
+      // Look further back only to replace results that were left out, so a short page doesn't hint at them.
+      if (readable.length === messages.length || found.length >= limit) break;
+      query.set("max_id", messages[messages.length - 1].id);
+    }
+    return found.slice(0, limit);
+  }
+
   /** Loads a channel or thread, and refuses unless the viewer can read it now. */
   async #openChannel(channelId: string) {
     // Access is checked in the server that Discord says the channel belongs to.
@@ -307,7 +360,7 @@ export class Discord {
     const access = channel?.guild_id && this.#isAllowed(channel) ? await this.#getAccess(channel.guild_id) : undefined;
     // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
     if (!channel || !access?.canRead(channel)) {
-      throw new Error("That channel does not exist, or is not available through this connector.");
+      throw new Error(NO_CHANNEL);
     }
     return { channel, access };
   }
@@ -360,15 +413,23 @@ export class Discord {
       headers: { Authorization: `Bot ${this.#config.token}` },
       signal: AbortSignal.timeout(15_000),
     });
-    if (response.ok) return (await response.json()) as T;
+    // Discord answers 202 while it prepares a server's messages for searching.
+    const indexing = response.status === 202;
+    if (response.ok && !indexing) return (await response.json()) as T;
 
-    if (response.status === 429) {
-      const seconds = Number(response.headers.get("retry-after") ?? Infinity);
+    if (response.status === 429 || indexing) {
+      const seconds = indexing
+        ? ((await response.json()) as { retry_after?: number }).retry_after || 1
+        : Number(response.headers.get("retry-after") ?? Infinity);
       if (retry && seconds <= MAX_RETRY_SECONDS) {
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
         return this.#get<T>(path, false);
       }
-      throw new Error("Discord is rate limiting the bot. Try again shortly.");
+      throw new Error(
+        indexing
+          ? "Discord is still preparing this server for searching. Try again in a minute."
+          : "Discord is rate limiting the bot. Try again shortly.",
+      );
     }
     if (response.status === 401) throw new DiscordError(response.status, "Discord rejected the bot token.");
     if (response.status === 403) throw new DiscordError(response.status, "The bot does not have permission to read that.");

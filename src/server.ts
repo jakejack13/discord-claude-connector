@@ -103,5 +103,28 @@ export function createServer(discord: Discord): McpServer {
     async ({ channel_id, ...options }) => json(await discord.readMessages(channel_id, options)),
   );
 
+  server.registerTool(
+    "search_messages",
+    {
+      title: "Search Discord messages",
+      description:
+        "Search a server's messages by their words, newest first, in the channels and public threads this person " +
+        "can read. To see older results, pass the last message's ID as before. Leaves out age-restricted " +
+        "channels and reactions. Results can be incomplete, so try other words before deciding that something " +
+        "was never said. To see the conversation around a result, use read_messages with its channel_id.",
+      inputSchema: z.object({
+        server_id: id.describe("From list_servers"),
+        query: z.string().trim().min(1).max(1024).describe("Words to look for"),
+        channel_id: id.optional().describe("Search only this channel or thread"),
+        limit: z.number().int().min(1).max(25).default(25),
+        before: position.describe("A message ID, or an ISO 8601 time with a time zone"),
+        after: position.describe("A message ID, or an ISO 8601 time with a time zone"),
+      }),
+      annotations: readOnly,
+    },
+    async ({ server_id, query, channel_id, ...options }) =>
+      json(await discord.searchMessages(server_id, query, { channelId: channel_id, ...options })),
+  );
+
   return server;
 }
