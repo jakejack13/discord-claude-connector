@@ -1,0 +1,22 @@
+{
+  "name": "discord-claude-connector",
+  "version": "0.1.0",
+  "description": "Read-only Discord access for Claude, over MCP",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.ts",
+    "test": "node --test",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@types/node": "^22.18.0",
+    "typescript": "^7.1.2"
+  }
+}
