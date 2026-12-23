@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 5
     # Holds the Cloudflare token, and waits for approval if the environment asks for it.
     environment: production
-    # A newer merge replaces a deploy that is still waiting for approval.
+    # A newer merge replaces a deploy that hasn't finished or is waiting for approval.
     concurrency:
       group: deploy
       cancel-in-progress: true

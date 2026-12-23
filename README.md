@@ -47,60 +47,13 @@ claude mcp add --scope user discord -- node --env-file="$PWD/.env" "$PWD/src/mai
 
 Then ask Claude, "What are the latest messages in general?"
 
-## Host it on Cloudflare
+## Host it for Claude on the web and mobile
 
-You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free plan is enough to start. Do steps 1 and 2 above first.
+Do steps 1 and 2 above, then follow [Host it on Cloudflare](docs/hosting.md). It also covers automatic deploys, adding more servers, and who can read what. The free plan is enough to start.
 
-1. Keep the bot private, so that only you can add it to a server. With the settings below, adding it is what turns a server on. In the Discord developer portal, set **Install Link** to **None** on the **Installation** page and save. Then turn off **Public Bot** on the **Bot** page.
-2. Deploy from the project folder:
+## Privacy
 
-   ```sh
-   pnpm install
-   pnpm exec wrangler login
-   pnpm run deploy
-   ```
-
-   It prints the connector's address, which ends in `workers.dev`. The connector refuses every request until the next step is done. The first deploy also adds a storage ID to `wrangler.jsonc`; keep that change on your computer and don't commit it.
-3. Add the settings. Each command asks for the value, so it never ends up in a file:
-
-   ```sh
-   pnpm exec wrangler secret put DISCORD_BOT_TOKEN
-   pnpm exec wrangler secret put DISCORD_CLIENT_ID
-   pnpm exec wrangler secret put DISCORD_SERVER_ID
-   pnpm exec wrangler secret put DISCORD_CHANNEL_IDS
-   ```
-
-   `DISCORD_CLIENT_ID` is the Application ID. Enter `all` for `DISCORD_SERVER_ID` and `DISCORD_CHANNEL_IDS` to cover every server the bot is in and every channel it can see there. To cover less, enter IDs separated by commas instead, with the channels from all your servers in one list. Threads follow their channel. A blank setting allows nothing.
-4. On the **OAuth2** page of the Discord developer portal, add a redirect to the connector's address with `/callback` on the end, and save.
-5. In Claude, open **Customize > Connectors**, add a custom connector with the connector's address and `/mcp` on the end, and sign in with Discord.
-
-Before you add the bot to a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
-
-### Deploy automatically
-
-Once the connector is live, GitHub can deploy each merge to `main` after the lint, type check and tests pass. A deploy keeps everyone's sign-ins and the settings from step 3, and doesn't need the storage ID.
-
-1. In the Cloudflare dashboard, open [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) and create a token from scratch. Set its scope to **Specified Workers**, choose `discord-claude-connector`, pick the **Editor** role, and add nothing else. Treat this token like the bot token: whoever holds it can replace the connector's code.
-2. In the GitHub repository, open **Settings > Environments** and create an environment named `production`.
-3. To approve each deploy, turn on **Required reviewers**, add yourself, and leave **Prevent self-review** off. Turn off **Allow administrators to bypass configured protection rules**, and save.
-4. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. This keeps the token away from pull requests and other branches.
-5. Under **Environment secrets**, add `CLOUDFLARE_API_TOKEN` with the token and `CLOUDFLARE_ACCOUNT_ID` with your account ID.
-
-After a merge, open the run on the **Actions** tab, choose **Review deployments**, and approve it. If another merge lands first, only the newest one waits for approval. To undo a deploy, run `pnpm exec wrangler rollback`.
-
-### Add another server
-
-Tell its members first, then add the bot, as in step 2 of the bot setup. With both settings on `all`, that turns the server on straight away, along with every channel the bot can see, including new ones. To keep a channel out, deny the bot **View Channel** in that channel's permissions. Private channels stay out until someone adds the bot to them.
-
-If you use lists instead, run the two `secret put` commands again with the full lists. Each replaces the old list, and Cloudflare won't show you the old one, so keep a private copy.
-
-One bot token covers every server, so give an especially sensitive server its own bot and deployment. Cloudflare's free plan allows 50 calls per request, which is enough for 49 connected servers.
-
-### Who can read what
-
-Any member of a connected server can connect, and sees only the servers they are in. On every request, the connector asks Discord whether that person is still in that server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
-
-It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](PRIVACY.md), and share it with a server's members before you add the bot.
+The hosted version checks each person's own Discord access on every request, and never stores or logs messages. The [privacy policy](PRIVACY.md) has the details.
 
 ## Development
 
