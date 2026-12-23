@@ -1,9 +1,12 @@
 // A minimal Discord client. It can only send GET requests, so it cannot change anything.
 
+import { canRead, type Guild, type GuildChannel, type Member } from "./permissions.ts";
+
 const API = "https://discord.com/api/v10";
 const DISCORD_EPOCH = 1420070400000n;
 const MAX_RETRY_SECONDS = 5;
 
+const PRIVATE_THREAD = 12;
 const CHANNEL_TYPES: Record<number, string> = {
   0: "text",
   2: "voice",
@@ -38,13 +41,17 @@ const SYSTEM_EVENTS: Record<number, string> = {
 export interface Config {
   token: string;
   serverId: string;
-  /** Empty means every channel in the server that the bot can see. */
+  /** Empty means every channel in the server that the bot can see, or no channels when viewerId is set. */
   channelIds: string[];
+  /**
+   * The Discord user to read as. They get only what they can read in Discord themselves, checked on every call.
+   * null skips that check and gives the bot's full access, so use it only on the bot owner's own computer.
+   */
+  viewerId: string | null;
 }
 
-interface Channel {
+interface Channel extends GuildChannel {
   id: string;
-  type: number;
   name?: string;
   topic?: string | null;
   guild_id?: string;
@@ -87,6 +94,8 @@ export function toMessageId(value: string): string {
   return String((BigInt(time) - DISCORD_EPOCH) << 22n);
 }
 
+const isThread = (type: number) => type >= 10 && type <= 12;
+
 const displayName = (user: User) => user.global_name ?? user.username;
 
 function formatMessage(message: Message) {
@@ -108,6 +117,23 @@ function formatMessage(message: Message) {
   };
 }
 
+class DiscordError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Turns "forbidden" and "not found" into undefined. Other errors still stop the request. */
+function ifAvailable<T>(request: Promise<T>): Promise<T | undefined> {
+  return request.catch((error: unknown) => {
+    if (error instanceof DiscordError && (error.status === 403 || error.status === 404)) return undefined;
+    throw error;
+  });
+}
+
 export class Discord {
   readonly #config: Config;
   readonly #fetch: typeof fetch;
@@ -118,13 +144,17 @@ export class Discord {
   }
 
   async listChannels() {
-    const [channels, active] = await Promise.all([
-      this.#get<Channel[]>(`/guilds/${this.#config.serverId}/channels`),
+    const [channels, viewerCanRead, active] = await Promise.all([
+      this.#getChannels(),
+      this.#getViewerCheck(),
       this.#get<{ threads: Channel[] }>(`/guilds/${this.#config.serverId}/threads/active`),
     ]);
     const names = new Map(channels.map((channel) => [channel.id, channel.name]));
     return [...channels, ...active.threads]
-      .filter((channel) => channel.type in CHANNEL_TYPES && this.#isAllowed(channel))
+      .filter(
+        (channel) =>
+          channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && viewerCanRead(channel, channels),
+      )
       .map((channel) => ({
         id: channel.id,
         name: channel.name,
@@ -141,9 +171,18 @@ export class Discord {
     if (before) query.set("before", toMessageId(before));
     if (after) query.set("after", toMessageId(after));
 
-    const channel = await this.#get<Channel>(`/channels/${channelId}`);
-    if (channel.guild_id !== this.#config.serverId || !this.#isAllowed(channel)) {
-      throw new Error("This connector is not set up to read that channel.");
+    // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
+    const [channel, channels, viewerCanRead] = await Promise.all([
+      ifAvailable(this.#get<Channel>(`/channels/${channelId}`)),
+      this.#getChannels(),
+      this.#getViewerCheck(),
+    ]);
+    if (
+      channel?.guild_id !== this.#config.serverId ||
+      !this.#isAllowed(channel) ||
+      !viewerCanRead(channel, channels)
+    ) {
+      throw new Error("That channel does not exist, or is not available through this connector.");
     }
     const messages = await this.#get<Message[]>(`/channels/${channelId}/messages?${query}`);
     return {
@@ -156,13 +195,35 @@ export class Discord {
 
   /** A thread is allowed when its parent channel is. */
   #isAllowed({ id, parent_id, type }: Channel): boolean {
-    const { channelIds } = this.#config;
-    const isThread = type >= 10 && type <= 12;
+    const { channelIds, viewerId } = this.#config;
     return (
-      channelIds.length === 0 ||
+      (channelIds.length === 0 && viewerId === null) ||
       channelIds.includes(id) ||
-      (isThread && !!parent_id && channelIds.includes(parent_id))
+      (isThread(type) && !!parent_id && channelIds.includes(parent_id))
     );
+  }
+
+  #getChannels() {
+    return this.#get<Channel[]>(`/guilds/${this.#config.serverId}/channels`);
+  }
+
+  /** Loads the viewer's current roles. Nothing is cached, so a lost role or membership counts at once. */
+  async #getViewerCheck(): Promise<(channel: Channel, channels: Channel[]) => boolean> {
+    const { serverId, viewerId } = this.#config;
+    if (viewerId === null) return () => true;
+
+    const [guild, member] = await Promise.all([
+      this.#get<Guild>(`/guilds/${serverId}`),
+      ifAvailable(this.#get<Member>(`/guilds/${serverId}/members/${viewerId}`)),
+    ]);
+    if (!member) throw new Error("Your Discord account is not in this server.");
+
+    return ({ id, type, parent_id }, channels) => {
+      if (type === PRIVATE_THREAD) return false;
+      // A thread takes its permissions from its parent channel.
+      const source = channels.find((channel) => channel.id === (isThread(type) ? parent_id : id));
+      return !!source && canRead(viewerId, member, guild, source);
+    };
   }
 
   async #get<T>(path: string, retry = true): Promise<T> {
@@ -180,9 +241,9 @@ export class Discord {
       }
       throw new Error("Discord is rate limiting the bot. Try again shortly.");
     }
-    if (response.status === 401) throw new Error("Discord rejected the bot token.");
-    if (response.status === 403) throw new Error("The bot does not have permission to read that.");
-    if (response.status === 404) throw new Error("Discord could not find that server or channel.");
-    throw new Error(`Discord returned an error (${response.status}).`);
+    if (response.status === 401) throw new DiscordError(response.status, "Discord rejected the bot token.");
+    if (response.status === 403) throw new DiscordError(response.status, "The bot does not have permission to read that.");
+    if (response.status === 404) throw new DiscordError(response.status, "Discord could not find that server or channel.");
+    throw new DiscordError(response.status, `Discord returned an error (${response.status}).`);
   }
 }
