@@ -285,6 +285,21 @@ export class Discord {
     };
   }
 
+  /** Returns pinned messages, most recently pinned first. */
+  async listPins(channelId: string, before?: string) {
+    const { channel, access } = await this.#openChannel(channelId);
+    const query = new URLSearchParams({ limit: "50" });
+    if (before) query.set("before", before);
+    const { items, has_more } = await this.#get<{ items: { pinned_at: string; message: Message }[]; has_more: boolean }>(
+      `/channels/${channelId}/messages/pins?${query}`,
+    );
+    return {
+      channel: channel.name,
+      pins: items.map(({ pinned_at, message }) => ({ pinned_at, ...formatMessage(message, access.names) })),
+      has_more,
+    };
+  }
+
   /** Loads a channel or thread, and refuses unless the viewer can read it now. */
   async #openChannel(channelId: string) {
     // Access is checked in the server that Discord says the channel belongs to.
