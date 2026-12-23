@@ -76,6 +76,18 @@ You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free p
 
 Before you add the bot to a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
 
+### Deploy automatically
+
+Once the connector is live, GitHub can deploy each merge to `main` after the type check and tests pass. A deploy keeps everyone's sign-ins and the settings from step 3, and doesn't need the storage ID.
+
+1. In the Cloudflare dashboard, open [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) and create a token from scratch. Set its scope to **Specified Workers**, choose `discord-claude-connector`, pick the **Editor** role, and add nothing else. Treat this token like the bot token: whoever holds it can replace the connector's code.
+2. In the GitHub repository, open **Settings > Environments** and create an environment named `production`.
+3. To approve each deploy, turn on **Required reviewers**, add yourself, and leave **Prevent self-review** off. Turn off **Allow administrators to bypass configured protection rules**, and save.
+4. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. This keeps the token away from pull requests and other branches.
+5. Under **Environment secrets**, add `CLOUDFLARE_API_TOKEN` with the token and `CLOUDFLARE_ACCOUNT_ID` with your account ID.
+
+After a merge, open the run on the **Actions** tab, choose **Review deployments**, and approve it. If another merge lands first, only the newest one waits for approval. To undo a deploy, run `pnpm exec wrangler rollback`.
+
 ### Add another server
 
 Tell its members first, then add the bot, as in step 2 of the bot setup. With both settings on `all`, that turns the server on straight away, along with every channel the bot can see, including new ones. To keep a channel out, deny the bot **View Channel** in that channel's permissions. Private channels stay out until someone adds the bot to them.
@@ -97,7 +109,7 @@ pnpm test
 pnpm typecheck
 ```
 
-The tests simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
+The tests simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `test/deploy.test.ts` runs a deploy against a simulated Cloudflare. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
 
 ## License
 
