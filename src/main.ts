@@ -15,6 +15,7 @@ const discord = new Discord({
   token: required("DISCORD_BOT_TOKEN"),
   serverId: required("DISCORD_SERVER_ID"),
   channelIds: (process.env.DISCORD_CHANNEL_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+  viewerId: null,
 });
 
 serveStdio(() => createServer(discord));

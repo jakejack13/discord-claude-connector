@@ -43,7 +43,7 @@ async function connect(channelIds: string[] = [], override?: (url: URL) => Respo
     const body = routes[url.pathname.replace("/api/v10", "")];
     return override?.(url) ?? (body ? Response.json(body) : new Response(null, { status: 404 }));
   };
-  const discord = new Discord({ token: "secret-token", serverId: SERVER, channelIds }, fakeFetch);
+  const discord = new Discord({ token: "secret-token", serverId: SERVER, channelIds, viewerId: null }, fakeFetch);
   const client = new Client({ name: "test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([createServer(discord).connect(a), client.connect(b)]);
