@@ -12,7 +12,7 @@ const VOICE_TYPES = [2, 13];
 export interface Guild {
   id: string;
   owner_id: string;
-  roles: { id: string; permissions: string }[];
+  roles: { id: string; name: string; permissions: string }[];
 }
 
 export interface Member {
