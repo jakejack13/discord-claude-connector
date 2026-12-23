@@ -1,6 +1,6 @@
 # Discord Claude connector
 
-Lets Claude read messages in one Discord server. It has two tools, `list_channels` and `read_messages`, and only ever sends GET requests to Discord, so it can't post, edit or delete.
+Lets Claude read messages in the Discord servers you choose. It has three tools, `list_servers`, `list_channels` and `read_messages`, and only ever sends GET requests to Discord, so it can't post, edit or delete.
 
 There are two ways to run it:
 
@@ -33,7 +33,7 @@ pnpm install
 cp .env.example .env
 ```
 
-Fill in `.env`. To copy the server ID, turn on **Developer Mode** in Discord's settings, then right-click the server name and choose **Copy Server ID**.
+Fill in `.env`. To copy the server ID, turn on **Developer Mode** in Discord's settings, then right-click the server name and choose **Copy Server ID**. For several servers, separate the IDs with commas.
 
 `DISCORD_CHANNEL_IDS` is optional here. Set it to limit Claude to particular channels and their threads.
 
@@ -70,15 +70,22 @@ You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free p
    pnpm exec wrangler secret put DISCORD_CHANNEL_IDS
    ```
 
-   `DISCORD_CLIENT_ID` is the Application ID. `DISCORD_CHANNEL_IDS` is required here: list each channel to turn on, separated by commas. Threads follow their channel.
+   `DISCORD_CLIENT_ID` is the Application ID. `DISCORD_CHANNEL_IDS` is required here: list each channel to turn on, separated by commas. Threads follow their channel. For several servers, list all their IDs in `DISCORD_SERVER_ID`, and the channels from all of them together in `DISCORD_CHANNEL_IDS`.
 4. On the **OAuth2** page of the Discord developer portal, add a redirect to the connector's address with `/callback` on the end, and save.
 5. In Claude, open **Customize > Connectors**, add a custom connector with the connector's address and `/mcp` on the end, and sign in with Discord.
 
 Before you turn on a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
 
+### Add another server
+
+1. Add the bot to it, as in step 2 of the bot setup. This alone turns nothing on.
+2. Run the `DISCORD_SERVER_ID` and `DISCORD_CHANNEL_IDS` commands above again with the full lists. Each replaces the old list, and Cloudflare won't show you the old one, so keep a private copy.
+
+One bot token covers every server, so give an especially sensitive server its own bot and deployment. Cloudflare's free plan allows 50 calls per request, which is enough for 49 connected servers.
+
 ### Who can read what
 
-Any member of the server can connect. On every request, the connector asks Discord whether that person is still in the server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
+Any member of a connected server can connect, and sees only the servers they are in. On every request, the connector asks Discord whether that person is still in that server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
 
 It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](PRIVACY.md), and share it with a server's members before you turn the connector on.
 

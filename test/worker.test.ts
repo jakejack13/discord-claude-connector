@@ -29,6 +29,7 @@ const channels = [
   },
 ];
 const discordApi: Record<string, unknown> = {
+  "/users/@me/guilds": [{ id: SERVER, name: "Test server" }],
   [`/guilds/${SERVER}`]: {
     id: SERVER, owner_id: "1", roles: [{ id: SERVER, permissions: READ }, { id: STAFF_ROLE, permissions: "0" }],
   },
@@ -187,7 +188,8 @@ test("each person gets only the channels they can read in Discord", async () => 
   const member = (await signIn(MEMBER)).access_token;
   const staff = (await signIn(STAFF_MEMBER)).access_token;
   const names = async (token: string) =>
-    JSON.parse((await callTool(token, "list_channels")).text).map((channel: { name: string }) => channel.name);
+    JSON.parse((await callTool(token, "list_channels", { server_id: SERVER })).text).map((channel: { name: string }) => channel.name);
+  assert.deepEqual(JSON.parse((await callTool(member, "list_servers")).text), [{ id: SERVER, name: "Test server" }]);
   assert.deepEqual(await names(member), ["open"]);
   assert.deepEqual(await names(staff), ["open", "staff"]);
   assert.match((await callTool(member, "read_messages", { channel_id: STAFF })).text, /not available/);
@@ -196,9 +198,9 @@ test("each person gets only the channels they can read in Discord", async () => 
 
 test("someone outside the server can sign in but gets nothing", async () => {
   const { access_token } = await signIn(STRANGER);
-  const result = await callTool(access_token, "list_channels");
-  assert.equal(result.isError, true);
-  assert.match(result.text, /not in this server/);
+  assert.equal((await callTool(access_token, "list_servers")).text, "[]");
+  assert.match((await callTool(access_token, "list_channels", { server_id: SERVER })).text, /not available/);
+  assert.match((await callTool(access_token, "read_messages", { channel_id: OPEN })).text, /not available/);
 });
 
 test("refuses a callback from a different browser, a changed state or a reused one", async () => {
@@ -221,7 +223,7 @@ test("a refreshed sign-in stays the same person", async () => {
   const { refresh_token } = await signIn(MEMBER);
   const response = await send("/token", form({ grant_type: "refresh_token", refresh_token, client_id: CLIENT }));
   const { access_token } = (await response.json()) as { access_token: string };
-  assert.deepEqual(JSON.parse((await callTool(access_token, "list_channels")).text).map(({ id }: { id: string }) => id), [OPEN]);
+  assert.deepEqual(JSON.parse((await callTool(access_token, "list_channels", { server_id: SERVER })).text).map(({ id }: { id: string }) => id), [OPEN]);
 });
 
 test("keeps the account ID for 30 days, and nothing else about the person or what they read", async () => {
