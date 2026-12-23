@@ -14,6 +14,27 @@ const CHANNEL_TYPES: Record<number, string> = {
   13: "stage",
 };
 
+/** Messages that a person or app wrote: default, reply, slash command and context menu command. */
+const WRITTEN_TYPES = [0, 19, 20, 23];
+
+/** Discord posts these itself, usually with no text. */
+const SYSTEM_EVENTS: Record<number, string> = {
+  4: "changed the channel name",
+  6: "pinned a message",
+  7: "joined the server",
+  8: "boosted the server",
+  9: "boosted the server to level 1",
+  10: "boosted the server to level 2",
+  11: "boosted the server to level 3",
+  12: "followed an announcement channel",
+  18: "started a thread",
+  21: "first message of this thread, which is in the parent channel",
+  24: "AutoMod acted on a message",
+  27: "started a stage",
+  28: "ended a stage",
+  46: "poll ended",
+};
+
 export interface Config {
   token: string;
   serverId: string;
@@ -38,6 +59,7 @@ interface User {
 
 interface Message {
   id: string;
+  type: number;
   timestamp: string;
   author: User;
   content: string;
@@ -76,6 +98,9 @@ function formatMessage(message: Message) {
     id: message.id,
     time: message.timestamp,
     author: displayName(message.author),
+    system_event: WRITTEN_TYPES.includes(message.type)
+      ? undefined
+      : (SYSTEM_EVENTS[message.type] ?? `Discord system message (type ${message.type})`),
     content,
     reply_to: message.message_reference?.message_id,
     attachments: message.attachments.map(({ filename, url }) => ({ filename, url })),
