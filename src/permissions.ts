@@ -21,11 +21,15 @@ export interface Member {
 
 export interface GuildChannel {
   type: number;
+  /** Marks an age-restricted channel. */
+  nsfw?: boolean;
   permission_overwrites?: { id: string; allow: string; deny: string }[];
 }
 
 /** For a thread, pass its parent channel. Private threads have their own invite list, which this does not cover. */
 export function canRead(userId: string, member: Member, guild: Guild, channel: GuildChannel): boolean {
+  // Discord also checks a person's age here, and the connector can't, so nobody gets these channels.
+  if (channel.nsfw) return false;
   if (userId === guild.owner_id) return true;
 
   // The @everyone role has the same ID as the server.

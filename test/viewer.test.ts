@@ -69,7 +69,7 @@ test("the owner and administrators can read everything", () => {
   assert.equal(check([ADMIN_ROLE], hidden, { everyone: 0n }), true);
 });
 
-const channels = [
+const allChannels = [
   { id: OPEN, type: 0, name: "open", guild_id: SERVER },
   {
     id: STAFF,
@@ -91,7 +91,9 @@ function setUp({
   channelIds = [OPEN, STAFF],
   failing = "",
   messages = [] as object[],
+  ageRestricted = "",
 } = {}) {
+  const channels = allChannels.map((channel) => ({ ...channel, nsfw: channel.id === ageRestricted }));
   const state = { roles };
   const paths: string[] = [];
   const discord = new Discord({ token: "t", serverIds: [SERVER], channelIds, viewerId: VIEWER }, async (input) => {
@@ -173,6 +175,18 @@ test("lists archived threads only in channels the person can read, without priva
   assert.deepEqual(await archived(OPEN), ["open thread"]);
   state.roles = [STAFF_ROLE];
   assert.deepEqual(await archived(STAFF), ["staff thread"]);
+});
+
+test("leaves age-restricted channels and their threads out of every tool, even for the owner", async () => {
+  const restricted = { type: 0, nsfw: true };
+  assert.equal(canRead(OWNER, { roles: [] }, guild(), restricted), false);
+  assert.equal(canRead(VIEWER, { roles: [ADMIN_ROLE] }, guild(), restricted), false);
+
+  const { names, read, pins, archived, readAny } = setUp({ roles: [STAFF_ROLE], ageRestricted: OPEN });
+  assert.deepEqual(await names(), ["staff", "staff thread"]);
+  for (const request of [read, pins, archived]) await assert.rejects(request(OPEN), /not available/);
+  for (const request of [read, pins]) await assert.rejects(request(OPEN_THREAD), /not available/);
+  assert.equal(readAny(), false);
 });
 
 test("a lost role or membership counts on the next request", async () => {
