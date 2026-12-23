@@ -71,7 +71,7 @@ interface Message {
   author: User;
   content: string;
   mentions: User[];
-  attachments: { filename: string; url: string }[];
+  attachments: { filename: string }[];
   embeds: { title?: string; description?: string; url?: string }[];
   message_reference?: { message_id?: string };
   message_snapshots?: { message: { content: string } }[];
@@ -112,7 +112,8 @@ function formatMessage(message: Message) {
       : (SYSTEM_EVENTS[message.type] ?? `Discord system message (type ${message.type})`),
     content,
     reply_to: message.message_reference?.message_id,
-    attachments: message.attachments.map(({ filename, url }) => ({ filename, url })),
+    // File names only: a link would open for anyone it was passed to until it expired.
+    attachments: message.attachments.map(({ filename }) => filename),
     embeds: message.embeds.map(({ title, description, url }) => ({ title, description, url })),
   };
 }

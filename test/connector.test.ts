@@ -76,6 +76,18 @@ test("reads messages oldest first, with names for mentions, using only GET", asy
   assert.equal(requests.at(-1)?.url.searchParams.get("limit"), "50");
 });
 
+test("names attachments without linking to them", async () => {
+  const attachment = { filename: "plan.pdf", url: "https://cdn.discordapp.com/attachments/1/2/plan.pdf?ex=1" };
+  const { call } = await connect([], (url) =>
+    url.pathname.endsWith("/messages")
+      ? Response.json([{ ...message("600000000000000001", "see file"), attachments: [attachment] }])
+      : undefined,
+  );
+  const { data, text } = await call("read_messages", { channel_id: GENERAL });
+  assert.deepEqual(data.messages[0].attachments, ["plan.pdf"]);
+  assert.doesNotMatch(text, /cdn\.discordapp/);
+});
+
 test("labels Discord's own notices, and only those", async () => {
   const { call } = await connect([], (url) =>
     url.pathname.endsWith("/messages")
