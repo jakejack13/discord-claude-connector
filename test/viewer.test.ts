@@ -99,13 +99,17 @@ function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], fail
     for (const channel of [...channels, ...threads]) {
       routes[`/channels/${channel.id}`] = channel;
       routes[`/channels/${channel.id}/messages`] = messages;
+      routes[`/channels/${channel.id}/threads/archived/public`] = {
+        threads: threads.filter(({ parent_id }) => parent_id === channel.id), has_more: false,
+      };
     }
     return routes[path] ? Response.json(routes[path]) : new Response(null, { status: 404 });
   });
   const names = async () => (await discord.listChannels(SERVER)).map(({ name }) => name);
   const read = (id: string) => discord.readMessages(id, { limit: 1 });
-  const readAny = () => paths.some((path) => path.endsWith("/messages"));
-  return { state, names, read, readAny };
+  const archived = async (id: string) => (await discord.listArchivedThreads(id)).threads.map(({ name }) => name);
+  const readAny = () => paths.some((path) => /\/(messages|archived)/.test(path));
+  return { state, names, read, archived, readAny };
 }
 
 test("lists only what the person can read in Discord", async () => {
@@ -135,6 +139,19 @@ test("names mentioned channels only if the person can read them", async () => {
     (await setUp({ roles, messages }).read(OPEN)).messages[0].content;
   assert.equal(await content([]), `#open <#${STAFF}> <#${UNLISTED}>`);
   assert.equal(await content([STAFF_ROLE]), `#open #staff <#${UNLISTED}>`);
+});
+
+test("lists archived threads only in channels the person can read, without private ones", async () => {
+  const { state, archived, readAny } = setUp();
+  const errors = new Set<string>();
+  for (const id of [STAFF, UNLISTED, PRIVATE_THREAD, "299999999999999999"]) {
+    await assert.rejects(archived(id), (error: Error) => !!errors.add(error.message));
+  }
+  assert.equal(errors.size, 1);
+  assert.equal(readAny(), false);
+  assert.deepEqual(await archived(OPEN), ["open thread"]);
+  state.roles = [STAFF_ROLE];
+  assert.deepEqual(await archived(STAFF), ["staff thread"]);
 });
 
 test("a lost role or membership counts on the next request", async () => {

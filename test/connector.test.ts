@@ -61,7 +61,7 @@ async function connect(channelIds: Ids = "all", override?: (url: URL) => Respons
 
 test("offers only read-only tools", async () => {
   const { tools } = await (await connect()).client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "read_messages"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "list_archived_threads", "read_messages"]);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
 });
 
@@ -93,6 +93,46 @@ async function readOne(fields: object) {
   );
   return (await call("read_messages", { channel_id: GENERAL })).data.messages[0];
 }
+
+const FORUM = "200000000000000004";
+const OLD_POST = "300000000000000002";
+const archivedAt = "2026-11-01T12:00:00.123456+00:00";
+
+/** A server whose only channel is a forum with one archived post. */
+const forumServer = (url: URL) => {
+  const forum = { id: FORUM, type: 15, name: "help", guild_id: SERVER };
+  const post = {
+    id: OLD_POST, type: 11, name: "Old post", guild_id: SERVER, parent_id: FORUM,
+    thread_metadata: { archived: true, archive_timestamp: archivedAt },
+  };
+  const body = {
+    [`/guilds/${SERVER}/channels`]: [forum],
+    [`/guilds/${SERVER}/threads/active`]: { threads: [] },
+    [`/channels/${FORUM}`]: forum,
+    [`/channels/${OLD_POST}`]: post,
+    [`/channels/${OLD_POST}/messages`]: [message("600000000000000001", "the answer")],
+    [`/channels/${FORUM}/threads/archived/public`]: { threads: [post], members: [], has_more: true },
+  }[url.pathname.replace("/api/v10", "")];
+  return body && Response.json(body);
+};
+
+test("lists forums and their archived posts, which can then be read", async () => {
+  const { call, requests } = await connect("all", forumServer);
+  assert.equal((await call("list_channels", { server_id: SERVER })).data[0].type, "forum");
+  const { data } = await call("list_archived_threads", { channel_id: FORUM });
+  assert.deepEqual(data, {
+    channel: "help", threads: [{ id: OLD_POST, name: "Old post", archived: archivedAt }], has_more: true,
+  });
+  await call("list_archived_threads", { channel_id: FORUM, before: archivedAt });
+  assert.equal(requests.at(-1)?.url.searchParams.get("before"), archivedAt);
+  assert.equal((await call("read_messages", { channel_id: OLD_POST })).data.messages[0].content, "the answer");
+});
+
+test("explains how to read a forum, and that a thread has no threads", async () => {
+  const { call } = await connect("all", forumServer);
+  assert.match((await call("read_messages", { channel_id: FORUM })).text, /list_archived_threads/);
+  assert.match((await call("list_archived_threads", { channel_id: OLD_POST })).text, /can't have threads/);
+});
 
 test("links to each message", async () => {
   assert.equal((await readOne({})).link, `https://discord.com/channels/${SERVER}/${GENERAL}/600000000000000001`);
