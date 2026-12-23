@@ -1,6 +1,6 @@
 # Discord Claude connector
 
-Lets Claude read messages in the Discord servers you choose. Its tools are `list_servers`, `list_channels`, `list_archived_threads` and `read_messages`. It only ever sends GET requests to Discord, so it can't post, edit or delete.
+Lets Claude read messages in the Discord servers you choose. Its tools are `list_servers`, `list_channels`, `list_archived_threads`, `list_pins` and `read_messages`. It only ever sends GET requests to Discord, so it can't post, edit or delete.
 
 There are two ways to run it:
 

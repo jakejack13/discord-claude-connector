@@ -19,6 +19,7 @@ export function createServer(discord: Discord): McpServer {
   );
 
   const id = z.string().regex(/^\d{17,20}$/);
+  const time = z.iso.datetime({ offset: true });
   server.registerTool(
     "list_servers",
     {
@@ -56,11 +57,28 @@ export function createServer(discord: Discord): McpServer {
         "If has_more is true, pass the last thread's archived time as before to see older ones.",
       inputSchema: z.object({
         channel_id: id.describe("A text, announcement, forum or media channel from list_channels"),
-        before: z.iso.datetime({ offset: true }).optional().describe("An ISO 8601 time with a time zone"),
+        before: time.optional().describe("An ISO 8601 time with a time zone"),
       }),
       annotations: readOnly,
     },
     async ({ channel_id, before }) => json(await discord.listArchivedThreads(channel_id, before)),
+  );
+
+  server.registerTool(
+    "list_pins",
+    {
+      title: "List pinned Discord messages",
+      description:
+        "List the messages pinned in a channel or thread, most recently pinned first. " +
+        "Pins often hold a channel's key information. " +
+        "If has_more is true, pass the last pin's pinned_at as before to see older ones.",
+      inputSchema: z.object({
+        channel_id: id.describe("From list_channels or list_archived_threads"),
+        before: time.optional().describe("An ISO 8601 time with a time zone"),
+      }),
+      annotations: readOnly,
+    },
+    async ({ channel_id, before }) => json(await discord.listPins(channel_id, before)),
   );
 
   const position = z.string().optional();

@@ -61,7 +61,7 @@ async function connect(channelIds: Ids = "all", override?: (url: URL) => Respons
 
 test("offers only read-only tools", async () => {
   const { tools } = await (await connect()).client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "list_archived_threads", "read_messages"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "list_archived_threads", "list_pins", "read_messages"]);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
 });
 
@@ -132,6 +132,20 @@ test("explains how to read a forum, and that a thread has no threads", async () 
   const { call } = await connect("all", forumServer);
   assert.match((await call("read_messages", { channel_id: FORUM })).text, /list_archived_threads/);
   assert.match((await call("list_archived_threads", { channel_id: OLD_POST })).text, /can't have threads/);
+});
+
+test("lists pinned messages with when they were pinned", async () => {
+  const pinned_at = "2026-12-20T12:00:00.123456+00:00";
+  const { call, requests } = await connect("all", (url) =>
+    url.pathname.endsWith(`/${GENERAL}/messages/pins`)
+      ? Response.json({ items: [{ pinned_at, message: message("600000000000000001", "rules") }], has_more: false })
+      : undefined,
+  );
+  const { data } = await call("list_pins", { channel_id: GENERAL, before: pinned_at });
+  assert.equal(data.channel, "general");
+  assert.equal(data.has_more, false);
+  assert.deepEqual([data.pins[0].pinned_at, data.pins[0].content], [pinned_at, "rules"]);
+  assert.equal(requests.at(-1)?.url.searchParams.get("before"), pinned_at);
 });
 
 test("links to each message", async () => {

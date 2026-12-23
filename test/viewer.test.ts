@@ -99,6 +99,7 @@ function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], fail
     for (const channel of [...channels, ...threads]) {
       routes[`/channels/${channel.id}`] = channel;
       routes[`/channels/${channel.id}/messages`] = messages;
+      routes[`/channels/${channel.id}/messages/pins`] = { items: [], has_more: false };
       routes[`/channels/${channel.id}/threads/archived/public`] = {
         threads: threads.filter(({ parent_id }) => parent_id === channel.id), has_more: false,
       };
@@ -109,7 +110,8 @@ function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], fail
   const read = (id: string) => discord.readMessages(id, { limit: 1 });
   const archived = async (id: string) => (await discord.listArchivedThreads(id)).threads.map(({ name }) => name);
   const readAny = () => paths.some((path) => /\/(messages|archived)/.test(path));
-  return { state, names, read, archived, readAny };
+  const pins = (id: string) => discord.listPins(id);
+  return { state, names, read, archived, pins, readAny };
 }
 
 test("lists only what the person can read in Discord", async () => {
@@ -118,15 +120,18 @@ test("lists only what the person can read in Discord", async () => {
 });
 
 test("gives hidden, unlisted, private and missing channels the same error, without reading them", async () => {
-  const { read, readAny } = setUp();
+  const { read, pins, readAny } = setUp();
   const errors = new Set<string>();
   for (const id of [STAFF, STAFF_THREAD, UNLISTED, PRIVATE_THREAD, "299999999999999999"]) {
-    await assert.rejects(read(id), (error: Error) => !!errors.add(error.message));
+    for (const request of [read, pins]) {
+      await assert.rejects(request(id), (error: Error) => !!errors.add(error.message));
+    }
   }
   assert.equal(errors.size, 1);
   assert.equal(readAny(), false);
   await read(OPEN);
   await read(OPEN_THREAD);
+  await pins(OPEN);
 });
 
 test("names mentioned channels only if the person can read them", async () => {
