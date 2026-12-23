@@ -52,6 +52,6 @@ One bot token covers every server, so give an especially sensitive server its ow
 
 ## Who can read what
 
-Any member of a connected server can connect, and sees only the servers they are in. On every request, the connector asks Discord whether that person is still in that server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
+Any member of a connected server can connect, and sees only the servers they are in. On every request, the connector asks Discord whether that person is still in that server and can read that channel. It leaves out private threads, and age-restricted channels, because it can't check anyone's age. If a check fails, it returns nothing.
 
 It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](../PRIVACY.md), and share it with a server's members before you add the bot.
