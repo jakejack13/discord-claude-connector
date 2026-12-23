@@ -17,8 +17,8 @@ const channels = [
 ];
 const thread = { id: THREAD, type: 11, name: "ideas", guild_id: SERVER, parent_id: GENERAL };
 const ada = { id: "500000000000000001", username: "ada", global_name: "Ada" };
-const message = (id: string, content: string) => ({
-  id, content, timestamp: "2026-12-23T12:00:00Z", author: ada, mentions: [ada], attachments: [], embeds: [],
+const message = (id: string, content: string, type = 0) => ({
+  id, type, content, timestamp: "2026-12-23T12:00:00Z", author: ada, mentions: [ada], attachments: [], embeds: [],
 });
 
 const routes: Record<string, unknown> = {
@@ -74,6 +74,24 @@ test("reads messages oldest first, with names for mentions, using only GET", asy
   assert.deepEqual(data.messages.map((m: { content: string }) => m.content), ["first", "second @Ada"]);
   assert.ok(requests.every(({ init }) => (init?.method ?? "GET") === "GET"));
   assert.equal(requests.at(-1)?.url.searchParams.get("limit"), "50");
+});
+
+test("labels Discord's own notices, and only those", async () => {
+  const { call } = await connect([], (url) =>
+    url.pathname.endsWith("/messages")
+      ? Response.json([
+          message("600000000000000004", "", 99),
+          message("600000000000000003", "", 7),
+          message("600000000000000002", "a reply", 19),
+          message("600000000000000001", "hello"),
+        ])
+      : undefined,
+  );
+  const { data } = await call("read_messages", { channel_id: GENERAL });
+  assert.deepEqual(
+    data.messages.map((m: { system_event?: string }) => m.system_event),
+    [undefined, undefined, "joined the server", "Discord system message (type 99)"],
+  );
 });
 
 test("the channel list limits both tools and includes threads", async () => {
