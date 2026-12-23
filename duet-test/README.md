@@ -6,13 +6,13 @@ It has no sign-in, so anyone with the URL can call it while it is deployed. Remo
 
 ## 1. Deploy
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up). In this folder:
+You need [pnpm](https://pnpm.io/installation) and a free [Cloudflare account](https://dash.cloudflare.com/sign-up). In this folder:
 
 ```sh
-npm install
-npx wrangler login
-npm run deploy
-npm run logs
+pnpm install
+pnpm exec wrangler login
+pnpm run deploy
+pnpm run logs
 ```
 
 `deploy` prints the server's URL. Leave `logs` running so you can see each call.
@@ -36,4 +36,4 @@ If 1 passes and 3 fails, Duet can't use the connector. If only 4 fails, Duet can
 
 ## 4. Remove
 
-Run `npm run remove`, then remove the connector in Claude.
+Run `pnpm run remove`, then remove the connector in Claude.
