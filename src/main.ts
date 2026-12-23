@@ -1,5 +1,5 @@
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
-import { Discord } from "./discord.ts";
+import { Discord, parseIds } from "./discord.ts";
 import { createServer } from "./server.ts";
 
 function required(name: string): string {
@@ -14,7 +14,7 @@ function required(name: string): string {
 const discord = new Discord({
   token: required("DISCORD_BOT_TOKEN"),
   serverId: required("DISCORD_SERVER_ID"),
-  channelIds: (process.env.DISCORD_CHANNEL_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+  channelIds: parseIds(process.env.DISCORD_CHANNEL_IDS),
   viewerId: null,
 });
 

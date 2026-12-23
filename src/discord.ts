@@ -84,6 +84,9 @@ export interface ReadOptions {
   after?: string;
 }
 
+/** Reads a comma-separated list of IDs. */
+export const parseIds = (value = "") => value.split(",").map((id) => id.trim()).filter(Boolean);
+
 /** Discord IDs contain their creation time, so a time can stand in for a message ID. */
 export function toMessageId(value: string): string {
   if (/^\d{17,20}$/.test(value)) return value;
@@ -141,7 +144,8 @@ export class Discord {
 
   constructor(config: Config, fetchImpl: typeof fetch = fetch) {
     this.#config = config;
-    this.#fetch = fetchImpl;
+    // Cloudflare refuses to run fetch as a method of another object, so call it on its own.
+    this.#fetch = (input, init) => fetchImpl(input, init);
   }
 
   async listChannels() {
