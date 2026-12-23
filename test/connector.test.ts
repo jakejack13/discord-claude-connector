@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
-import { Discord, toMessageId } from "../src/discord.ts";
+import { Discord, type Ids, parseIds, toMessageId } from "../src/discord.ts";
 import { createServer } from "../src/server.ts";
 
 const SERVER = "100000000000000001";
@@ -36,7 +36,7 @@ const routes: Record<string, unknown> = {
   [`/channels/${THREAD}/messages`]: [],
 };
 
-async function connect(channelIds: string[] = [], override?: (url: URL) => Response | undefined) {
+async function connect(channelIds: Ids = "all", override?: (url: URL) => Response | undefined) {
   const requests: { url: URL; init?: RequestInit }[] = [];
   const fakeFetch = async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
@@ -84,7 +84,7 @@ test("reads messages oldest first, with names for mentions, using only GET", asy
 
 test("names attachments without linking to them", async () => {
   const attachment = { filename: "plan.pdf", url: "https://cdn.discordapp.com/attachments/1/2/plan.pdf?ex=1" };
-  const { call } = await connect([], (url) =>
+  const { call } = await connect("all", (url) =>
     url.pathname.endsWith("/messages")
       ? Response.json([{ ...message("600000000000000001", "see file"), attachments: [attachment] }])
       : undefined,
@@ -95,7 +95,7 @@ test("names attachments without linking to them", async () => {
 });
 
 test("labels Discord's own notices, and only those", async () => {
-  const { call } = await connect([], (url) =>
+  const { call } = await connect("all", (url) =>
     url.pathname.endsWith("/messages")
       ? Response.json([
           message("600000000000000004", "", 99),
@@ -127,6 +127,13 @@ test("refuses channels in other servers", async () => {
   assert.ok(!requests.some(({ url }) => url.pathname.endsWith("/messages")));
 });
 
+test("reads the settings as a list or the word all, and blank as nothing", () => {
+  assert.deepEqual(parseIds(` ${GENERAL}, ${SECRET},`), [GENERAL, SECRET]);
+  assert.equal(parseIds(" All "), "all");
+  for (const blank of [undefined, "", " ", ","]) assert.deepEqual(parseIds(blank), []);
+  assert.deepEqual(parseIds(`all,${GENERAL}`), ["all", GENERAL]);
+});
+
 test("accepts a time or a message ID as a position", async () => {
   // The example from Discord's documentation of its ID format.
   assert.equal(BigInt(toMessageId("2016-04-30T11:18:25.796Z")) >> 22n, 175928847299117063n >> 22n);
@@ -138,7 +145,7 @@ test("accepts a time or a message ID as a position", async () => {
 
 test("retries once after a short rate limit", async () => {
   let limited = false;
-  const { call } = await connect([], () => {
+  const { call } = await connect("all", () => {
     if (limited) return undefined;
     limited = true;
     return new Response(null, { status: 429, headers: { "retry-after": "0.01" } });
@@ -147,7 +154,7 @@ test("retries once after a short rate limit", async () => {
 });
 
 test("explains Discord errors without revealing the token", async () => {
-  const { call } = await connect([], () => new Response(null, { status: 401 }));
+  const { call } = await connect("all", () => new Response(null, { status: 401 }));
   const result = await call("list_channels", { server_id: SERVER });
   assert.equal(result.isError, true);
   assert.match(result.text, /rejected the bot token/);

@@ -4,7 +4,7 @@ This covers the hosted version of the Discord Claude connector. Whoever deploys 
 
 ## What it reads
 
-When you ask Claude to read Discord, the connector gets the server list, channel list or messages you asked for from Discord. It covers only the servers and channels its owner has turned on, and only those you can open in Discord yourself. It checks your access on every request.
+When you ask Claude to read Discord, the connector gets the server list, channel list or messages you asked for from Discord. It covers the servers its owner has added the bot to, unless they have chosen a shorter list. In those servers, it reads a channel only if both the bot and you can open it in Discord. It checks your access on every request.
 
 Messages include their authors' display names and the names of attached files. Private threads and links to attachments are left out.
 
@@ -12,7 +12,7 @@ Messages include their authors' display names and the names of attached files. P
 
 What it reads is sent to Claude, which is run by Anthropic, for the person who asked. It then falls under that person's Claude settings and [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy). The connector passes through Cloudflare, which hosts it. It is not sold or sent to anyone else.
 
-People with access to a channel can use Claude to read messages that others wrote there. Server owners should tell their members before turning the connector on.
+People with access to a channel can use Claude to read messages that others wrote there. Server owners should tell their members before the bot is added.
 
 ## What it keeps
 

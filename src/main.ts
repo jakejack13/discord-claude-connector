@@ -14,7 +14,7 @@ function required(name: string): string {
 const discord = new Discord({
   token: required("DISCORD_BOT_TOKEN"),
   serverIds: parseIds(required("DISCORD_SERVER_ID")),
-  channelIds: parseIds(process.env.DISCORD_CHANNEL_IDS),
+  channelIds: parseIds(process.env.DISCORD_CHANNEL_IDS?.trim() || "all"),
   viewerId: null,
 });
 

@@ -1,7 +1,7 @@
 // Several servers behind one bot: access to one must never open another.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Discord } from "../src/discord.ts";
+import { Discord, type Ids } from "../src/discord.ts";
 
 const VIEWER = "500000000000000001";
 const ADMIN_ROLE = "700000000000000001";
@@ -24,7 +24,11 @@ const CONNECTED = [HOME, WORK, PRIVATE, BOT_MISSING];
 /** The viewer is an administrator in Home, an ordinary member of Work and Not connected, and not in Private. */
 const memberships: Record<string, string[]> = { [HOME]: [ADMIN_ROLE], [WORK]: [], [NOT_CONNECTED]: [] };
 
-function setUp({ channelIds = ALL.flatMap((id) => [open(id), hidden(id)]), servers = ALL } = {}) {
+function setUp({
+  channelIds = ALL.flatMap((id) => [open(id), hidden(id)]) as Ids,
+  servers = ALL,
+  serverIds = (servers === ALL ? CONNECTED : servers) as Ids,
+} = {}) {
   const routes: Record<string, unknown> = {
     "/users/@me/guilds": servers.map((id) => ({ id, name: names[id] ?? id })),
   };
@@ -49,7 +53,7 @@ function setUp({ channelIds = ALL.flatMap((id) => [open(id), hidden(id)]), serve
   }
   const paths: string[] = [];
   const discord = new Discord(
-    { token: "t", serverIds: servers === ALL ? CONNECTED : servers, channelIds, viewerId: VIEWER },
+    { token: "t", serverIds, channelIds, viewerId: VIEWER },
     async (input) => {
       const path = new URL(String(input)).pathname.replace("/api/v10", "");
       paths.push(path);
@@ -91,6 +95,24 @@ test("a server's channels stay off until they are listed", async () => {
   assert.deepEqual(await channelNames(HOME), ["open"]);
   assert.deepEqual(await channelNames(WORK), []);
   await assert.rejects(read(open(WORK)), /not available/);
+});
+
+test("all covers every server the bot is in, with the same checks on the person", async () => {
+  const { discord, channelNames, read } = setUp({ serverIds: "all", channelIds: "all" });
+  assert.deepEqual((await discord.listServers()).map(({ name }) => name), ["Home", "Work", "Not connected"]);
+  assert.deepEqual(await channelNames(HOME), ["open", "hidden"]);
+  assert.deepEqual(await channelNames(WORK), ["open"]);
+  await read(open(NOT_CONNECTED));
+  await assert.rejects(read(hidden(WORK)), /not available/);
+  await assert.rejects(read(open(PRIVATE)), /not available/);
+  for (const id of [PRIVATE, BOT_MISSING]) await assert.rejects(discord.listChannels(id), /not available/);
+});
+
+test("an empty server list means no servers", async () => {
+  const { discord, read } = setUp({ serverIds: [], channelIds: "all" });
+  assert.deepEqual(await discord.listServers(), []);
+  await assert.rejects(discord.listChannels(HOME), /not available/);
+  await assert.rejects(read(open(HOME)), /not available/);
 });
 
 test("stays within Cloudflare's free limit of 50 calls per request with 49 servers", async () => {

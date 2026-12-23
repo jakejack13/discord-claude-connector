@@ -38,14 +38,15 @@ const SYSTEM_EVENTS: Record<number, string> = {
   46: "poll ended",
 };
 
+/** An empty list allows nothing. */
+export type Ids = string[] | "all";
+
 export interface Config {
   token: string;
-  serverIds: string[];
-  /**
-   * Channels from any of the servers. Empty means every channel in them that the bot can see,
-   * or no channels when viewerId is set.
-   */
-  channelIds: string[];
+  /** "all" means every server the bot is in. */
+  serverIds: Ids;
+  /** Channels from any of the servers. "all" means every channel that the bot can see in them. */
+  channelIds: Ids;
   /**
    * The Discord user to read as. They get only what they can read in Discord themselves, checked on every call.
    * null skips that check and gives the bot's full access, so use it only on the bot owner's own computer.
@@ -87,8 +88,13 @@ export interface ReadOptions {
   after?: string;
 }
 
-/** Reads a comma-separated list of IDs. */
-export const parseIds = (value = "") => value.split(",").map((id) => id.trim()).filter(Boolean);
+/** Reads a comma-separated list of IDs, or the word "all". */
+export function parseIds(value = ""): Ids {
+  if (value.trim().toLowerCase() === "all") return "all";
+  return value.split(",").map((id) => id.trim()).filter(Boolean);
+}
+
+const includes = (ids: Ids, id: string) => ids === "all" || ids.includes(id);
 
 /** Discord IDs contain their creation time, so a time can stand in for a message ID. */
 export function toMessageId(value: string): string {
@@ -154,7 +160,7 @@ export class Discord {
   /** The connected servers, or with a viewer, only the ones that person is in. */
   async listServers() {
     const servers = await this.#get<{ id: string; name: string }[]>("/users/@me/guilds");
-    const connected = servers.filter(({ id }) => this.#config.serverIds.includes(id));
+    const connected = servers.filter(({ id }) => includes(this.#config.serverIds, id));
     const members = await Promise.all(connected.map(({ id }) => this.#getMember(id)));
     return connected.filter((_, i) => members[i]).map(({ id, name }) => ({ id, name }));
   }
@@ -202,12 +208,8 @@ export class Discord {
 
   /** A thread is allowed when its parent channel is. */
   #isAllowed({ id, parent_id, type }: Channel): boolean {
-    const { channelIds, viewerId } = this.#config;
-    return (
-      (channelIds.length === 0 && viewerId === null) ||
-      channelIds.includes(id) ||
-      (isThread(type) && !!parent_id && channelIds.includes(parent_id))
-    );
+    const { channelIds } = this.#config;
+    return includes(channelIds, id) || (isThread(type) && !!parent_id && includes(channelIds, parent_id));
   }
 
   /** The viewer's current membership, or undefined if they aren't in the server. */
@@ -223,7 +225,7 @@ export class Discord {
    */
   async #getAccess(serverId: string) {
     const { serverIds, viewerId } = this.#config;
-    if (!serverIds.includes(serverId)) return undefined;
+    if (!includes(serverIds, serverId)) return undefined;
     const member = await this.#getMember(serverId);
     if (!member) return undefined;
 
