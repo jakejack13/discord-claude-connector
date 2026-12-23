@@ -16,13 +16,15 @@ const channels = [
   { id: "200000000000000003", type: 4, name: "A category", guild_id: SERVER },
 ];
 const thread = { id: THREAD, type: 11, name: "ideas", guild_id: SERVER, parent_id: GENERAL };
+const guild = { id: SERVER, owner_id: "1", roles: [{ id: "700000000000000001", name: "Crew", permissions: "0" }] };
 const ada = { id: "500000000000000001", username: "ada", global_name: "Ada" };
 const message = (id: string, content: string, type = 0) => ({
-  id, type, content, timestamp: "2026-12-23T12:00:00Z", author: ada, mentions: [ada], attachments: [], embeds: [],
+  id, type, content, channel_id: GENERAL, timestamp: "2026-12-23T12:00:00Z", author: ada, mentions: [ada], attachments: [], embeds: [],
 });
 
 const routes: Record<string, unknown> = {
   "/users/@me/guilds": [{ id: SERVER, name: "Test server" }, { id: "999999999999999999", name: "Not connected" }],
+  [`/guilds/${SERVER}`]: guild,
   [`/guilds/${SERVER}/channels`]: channels,
   [`/guilds/${SERVER}/threads/active`]: { threads: [thread] },
   [`/channels/${GENERAL}`]: channels[0],
@@ -80,6 +82,73 @@ test("reads messages oldest first, with names for mentions, using only GET", asy
   assert.deepEqual(data.messages.map((m: { content: string }) => m.content), ["first", "second @Ada"]);
   assert.ok(requests.every(({ init }) => (init?.method ?? "GET") === "GET"));
   assert.equal(requests.at(-1)?.url.searchParams.get("limit"), "50");
+});
+
+/** Reads one message made from these fields. */
+async function readOne(fields: object) {
+  const { call } = await connect("all", (url) =>
+    url.pathname.endsWith("/messages")
+      ? Response.json([{ ...message("600000000000000001", ""), ...fields }])
+      : undefined,
+  );
+  return (await call("read_messages", { channel_id: GENERAL })).data.messages[0];
+}
+
+test("links to each message", async () => {
+  assert.equal((await readOne({})).link, `https://discord.com/channels/${SERVER}/${GENERAL}/600000000000000001`);
+});
+
+test("marks edits and messages from bots and webhooks", async () => {
+  const plain = await readOne({ edited_timestamp: null });
+  assert.equal("edited" in plain || "bot" in plain, false);
+  const edited = "2026-12-23T13:00:00Z";
+  assert.equal((await readOne({ edited_timestamp: edited })).edited, edited);
+  assert.equal((await readOne({ author: { ...ada, bot: true } })).bot, true);
+  assert.equal((await readOne({ webhook_id: "800000000000000001" })).bot, true);
+});
+
+test("names mentioned channels and roles, and leaves unknown ones alone", async () => {
+  const { content } = await readOne({ content: `<#${GENERAL}> <@&700000000000000001> <#1> <@&1> <@1>` });
+  assert.equal(content, "#general @Crew <#1> <@&1> <@1>");
+});
+
+test("doesn't look for mentions inside names", async () => {
+  const { content } = await readOne({
+    content: `<@${ada.id}>`, mentions: [{ ...ada, global_name: `<#${GENERAL}>` }],
+  });
+  assert.equal(content, `@<#${GENERAL}>`);
+});
+
+test("counts reactions without saying who reacted", async () => {
+  const { reactions } = await readOne({ reactions: [{ emoji: { id: null, name: "🔥" }, count: 2, me: true }] });
+  assert.deepEqual(reactions, [{ emoji: "🔥", count: 2 }]);
+});
+
+test("shows polls, and unknown results as missing", async () => {
+  const poll = {
+    question: { text: "Lunch?" }, expiry: "2026-12-24T12:00:00Z", allow_multiselect: false,
+    answers: [
+      { answer_id: 1, poll_media: { text: "Pizza", emoji: { name: "🍕" } } },
+      { answer_id: 2, poll_media: { text: "Soup" } },
+    ],
+  };
+  const results = { is_finalized: true, answer_counts: [{ id: 1, count: 3, me_voted: false }] };
+  assert.deepEqual((await readOne({ poll: { ...poll, results } })).poll, {
+    question: "Lunch?", multiple_choice: false, ends: poll.expiry, final: true,
+    answers: [{ text: "🍕 Pizza", votes: 3 }, { text: "Soup", votes: 0 }],
+  });
+  assert.deepEqual((await readOne({ poll })).poll.answers, [{ text: "🍕 Pizza" }, { text: "Soup" }]);
+});
+
+test("shows a forwarded message without pointing to its source", async () => {
+  const forward = await readOne({
+    message_reference: { type: 1, message_id: "600000000000000009", channel_id: SECRET },
+    message_snapshots: [{ message: { content: "forwarded words" } }],
+  });
+  assert.equal(forward.content, "forwarded words");
+  assert.equal(forward.forwarded, true);
+  assert.doesNotMatch(JSON.stringify(forward), new RegExp(`600000000000000009|${SECRET}`));
+  assert.equal((await readOne({ type: 19, message_reference: { message_id: "600000000000000009" } })).reply_to, "600000000000000009");
 });
 
 test("names attachments without linking to them", async () => {

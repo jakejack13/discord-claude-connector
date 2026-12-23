@@ -54,7 +54,8 @@ export function createServer(discord: Discord): McpServer {
         "Read messages from a channel or thread, oldest first. Returns the latest messages by default. " +
         "To page back, pass the first message's ID as before. To catch up from a point in time, " +
         "pass after, then keep passing the last message's ID as after until fewer than limit come back. " +
-        "system_event marks notices that Discord posted about the author, such as joining the server.",
+        "system_event marks notices that Discord posted about the author, such as joining the server. " +
+        "When you rely on a message, cite it with its link.",
       inputSchema: z.object({
         channel_id: id.describe("From list_channels"),
         limit: z.number().int().min(1).max(100).default(50),

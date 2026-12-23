@@ -20,6 +20,9 @@ const CHANNEL_TYPES: Record<number, string> = {
 /** Messages that a person or app wrote: default, reply, slash command and context menu command. */
 const WRITTEN_TYPES = [0, 19, 20, 23];
 
+/** The kind of message reference that a forwarded message has. */
+const FORWARD = 1;
+
 /** Discord posts these itself, usually with no text. */
 const SYSTEM_EVENTS: Record<number, string> = {
   4: "changed the channel name",
@@ -66,18 +69,36 @@ interface User {
   id: string;
   username: string;
   global_name?: string | null;
+  bot?: boolean;
+}
+
+interface Emoji {
+  name: string | null;
+}
+
+interface Poll {
+  question: { text?: string };
+  answers: { answer_id: number; poll_media: { text?: string; emoji?: Emoji } }[];
+  expiry: string | null;
+  allow_multiselect: boolean;
+  results?: { is_finalized: boolean; answer_counts: { id: number; count: number }[] };
 }
 
 interface Message {
   id: string;
+  channel_id: string;
   type: number;
   timestamp: string;
+  edited_timestamp?: string | null;
   author: User;
+  webhook_id?: string;
   content: string;
   mentions: User[];
   attachments: { filename: string }[];
   embeds: { title?: string; description?: string; url?: string }[];
-  message_reference?: { message_id?: string };
+  reactions?: { emoji: Emoji; count: number }[];
+  poll?: Poll;
+  message_reference?: { type?: number; message_id?: string };
   message_snapshots?: { message: { content: string } }[];
 }
 
@@ -110,20 +131,55 @@ const isThread = (type: number) => type >= 10 && type <= 12;
 
 const displayName = (user: User) => user.global_name ?? user.username;
 
-function formatMessage(message: Message) {
-  let content = message.content || message.message_snapshots?.[0]?.message.content || "";
-  for (const user of message.mentions) {
-    content = content.replace(new RegExp(`<@!?${user.id}>`, "g"), () => `@${displayName(user)}`);
-  }
+function formatPoll({ question, answers, expiry, allow_multiselect, results }: Poll) {
+  return {
+    question: question.text,
+    answers: answers.map(({ answer_id, poll_media: { text, emoji } }) => ({
+      text: [emoji?.name, text].filter(Boolean).join(" "),
+      // Discord sometimes leaves the results out, which means unknown and not zero.
+      votes: results && (results.answer_counts.find(({ id }) => id === answer_id)?.count ?? 0),
+    })),
+    multiple_choice: allow_multiselect,
+    ends: expiry ?? undefined,
+    final: results?.is_finalized,
+  };
+}
+
+/** What the viewer may know about a server, for turning IDs in messages into links and names. */
+interface Names {
+  serverId: string;
+  /** Returns undefined for a channel that the viewer can't read, the same as for one that doesn't exist. */
+  channelName(id: string): string | undefined;
+  roleName(id: string): string | undefined;
+}
+
+function formatMessage(message: Message, { serverId, channelName, roleName }: Names) {
+  const forwarded = message.message_reference?.type === FORWARD;
+  const users = new Map(message.mentions.map((user) => [user.id, displayName(user)]));
+  const content = (message.content || message.message_snapshots?.[0]?.message.content || "").replace(
+    /<(@!?|@&|#)(\d+)>/g,
+    (mention, kind: string, id: string) => {
+      const name = kind === "#" ? channelName(id) : kind === "@&" ? roleName(id) : users.get(id);
+      return name === undefined ? mention : `${kind[0]}${name}`;
+    },
+  );
   return {
     id: message.id,
+    link: `https://discord.com/channels/${serverId}/${message.channel_id}/${message.id}`,
     time: message.timestamp,
+    edited: message.edited_timestamp ?? undefined,
     author: displayName(message.author),
+    bot: message.author.bot || message.webhook_id ? true : undefined,
     system_event: WRITTEN_TYPES.includes(message.type)
       ? undefined
       : (SYSTEM_EVENTS[message.type] ?? `Discord system message (type ${message.type})`),
     content,
-    reply_to: message.message_reference?.message_id,
+    // A forwarded message can come from a channel that the viewer can't read, so its source is left out.
+    forwarded: forwarded || undefined,
+    reply_to: forwarded ? undefined : message.message_reference?.message_id,
+    poll: message.poll && formatPoll(message.poll),
+    // Counts only, not who reacted.
+    reactions: message.reactions?.map(({ emoji, count }) => ({ emoji: emoji.name ?? "deleted emoji", count })),
     // File names only: a link would open for anyone it was passed to until it expired.
     attachments: message.attachments.map(({ filename }) => filename),
     embeds: message.embeds.map(({ title, description, url }) => ({ title, description, url })),
@@ -202,7 +258,7 @@ export class Discord {
       channel: channel.name,
       messages: messages
         .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
-        .map(formatMessage),
+        .map((message) => formatMessage(message, access.names)),
     };
   }
 
@@ -231,16 +287,22 @@ export class Discord {
 
     const [channels, guild] = await Promise.all([
       this.#get<Channel[]>(`/guilds/${serverId}/channels`),
-      viewerId === null ? undefined : this.#get<Guild>(`/guilds/${serverId}`),
+      this.#get<Guild>(`/guilds/${serverId}`),
     ]);
     const viewerCanRead = ({ id, type, parent_id }: Channel) => {
       if (viewerId === null) return true;
-      if (!guild || type === PRIVATE_THREAD) return false;
+      if (type === PRIVATE_THREAD) return false;
       // A thread takes its permissions from its parent channel.
       const source = channels.find((channel) => channel.id === (isThread(type) ? parent_id : id));
       return !!source && canRead(viewerId, member, guild, source);
     };
-    return { channels, canRead: viewerCanRead };
+    const names: Names = {
+      serverId,
+      channelName: (id) =>
+        channels.find((channel) => channel.id === id && this.#isAllowed(channel) && viewerCanRead(channel))?.name,
+      roleName: (id) => guild.roles.find((role) => role.id === id)?.name,
+    };
+    return { channels, names, canRead: viewerCanRead };
   }
 
   async #get<T>(path: string, retry = true): Promise<T> {
