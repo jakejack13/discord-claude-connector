@@ -1,0 +1,26 @@
+# Privacy
+
+This covers the hosted version of the Discord Claude connector. Whoever deploys a copy is responsible for it. For questions or a deletion request, contact the person who added the bot to your server.
+
+## What it reads
+
+When you ask Claude to read Discord, the connector gets the channel list or messages you asked for from Discord. It covers only the channels its owner has turned on, and only those you can read in Discord yourself. It checks your access on every request.
+
+Messages include their authors' display names and the names of attached files. Private threads and links to attachments are left out.
+
+## Where it goes
+
+What it reads is sent to Claude, which is run by Anthropic, for the person who asked. It then falls under that person's Claude settings and [Anthropic's privacy policy](https://www.anthropic.com/legal/privacy). The connector passes through Cloudflare, which hosts it. It is not sold or sent to anyone else.
+
+People with access to a channel can use Claude to read messages that others wrote there. Server owners should tell their members before turning the connector on.
+
+## What it keeps
+
+- Your Discord account ID, stored with your sign-in so it knows whose access to check. It is removed after 30 days without use.
+- No messages, names, channel names or Discord sign-in tokens, in storage or in logs.
+
+## Your choices
+
+- Disconnect the connector in Claude to stop using it.
+- Ask the connector's owner to delete your sign-in sooner.
+- A server's admins can remove the bot, or its access to a channel, at any time. That stops all reading there.
