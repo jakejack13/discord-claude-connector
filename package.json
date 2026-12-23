@@ -4,7 +4,9 @@
   "description": "Read-only Discord access for Claude, over MCP",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/main.ts",
     "test": "node --test",
@@ -18,5 +20,6 @@
     "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^22.18.0",
     "typescript": "^7.1.2"
-  }
+  },
+  "license": "MIT"
 }
