@@ -15,7 +15,14 @@ const CHANNEL_TYPES: Record<number, string> = {
   11: "thread",
   12: "private thread",
   13: "stage",
+  15: "forum",
+  16: "media",
 };
+
+/** Forum and media channels hold posts, which are threads, and no messages of their own. */
+const FORUM_TYPES = [15, 16];
+/** Text, announcement, forum and media channels. */
+const THREAD_PARENT_TYPES = [0, 5, ...FORUM_TYPES];
 
 /** Messages that a person or app wrote: default, reply, slash command and context menu command. */
 const WRITTEN_TYPES = [0, 19, 20, 23];
@@ -63,6 +70,7 @@ interface Channel extends GuildChannel {
   topic?: string | null;
   guild_id?: string;
   parent_id?: string | null;
+  thread_metadata?: { archive_timestamp: string };
 }
 
 interface User {
@@ -239,6 +247,24 @@ export class Discord {
       }));
   }
 
+  /** Public threads and forum posts that Discord has archived, most recently archived first. */
+  async listArchivedThreads(channelId: string, before?: string) {
+    const { channel, access } = await this.#openChannel(channelId);
+    if (!THREAD_PARENT_TYPES.includes(channel.type)) throw new Error("That channel can't have threads.");
+    const query = new URLSearchParams({ limit: "50" });
+    if (before) query.set("before", before);
+    const { threads, has_more } = await this.#get<{ threads: Channel[]; has_more: boolean }>(
+      `/channels/${channelId}/threads/archived/public?${query}`,
+    );
+    return {
+      channel: channel.name,
+      threads: threads
+        .filter((thread) => thread.parent_id === channelId && access.canRead(thread))
+        .map(({ id, name, thread_metadata }) => ({ id, name, archived: thread_metadata?.archive_timestamp })),
+      has_more,
+    };
+  }
+
   /** Returns messages oldest first. */
   async readMessages(channelId: string, { limit, before, after }: ReadOptions) {
     if (before && after) throw new Error("Use before or after, not both.");
@@ -246,12 +272,9 @@ export class Discord {
     if (before) query.set("before", toMessageId(before));
     if (after) query.set("after", toMessageId(after));
 
-    // Access is checked in the server that Discord says the channel belongs to.
-    const channel = await ifAvailable(this.#get<Channel>(`/channels/${channelId}`));
-    const access = channel?.guild_id && this.#isAllowed(channel) ? await this.#getAccess(channel.guild_id) : undefined;
-    // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
-    if (!channel || !access?.canRead(channel)) {
-      throw new Error("That channel does not exist, or is not available through this connector.");
+    const { channel, access } = await this.#openChannel(channelId);
+    if (FORUM_TYPES.includes(channel.type)) {
+      throw new Error("A forum has posts instead of messages. Find them with list_channels and list_archived_threads.");
     }
     const messages = await this.#get<Message[]>(`/channels/${channelId}/messages?${query}`);
     return {
@@ -260,6 +283,18 @@ export class Discord {
         .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
         .map((message) => formatMessage(message, access.names)),
     };
+  }
+
+  /** Loads a channel or thread, and refuses unless the viewer can read it now. */
+  async #openChannel(channelId: string) {
+    // Access is checked in the server that Discord says the channel belongs to.
+    const channel = await ifAvailable(this.#get<Channel>(`/channels/${channelId}`));
+    const access = channel?.guild_id && this.#isAllowed(channel) ? await this.#getAccess(channel.guild_id) : undefined;
+    // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
+    if (!channel || !access?.canRead(channel)) {
+      throw new Error("That channel does not exist, or is not available through this connector.");
+    }
+    return { channel, access };
   }
 
   /** A thread is allowed when its parent channel is. */

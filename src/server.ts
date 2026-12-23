@@ -37,12 +37,30 @@ export function createServer(discord: Discord): McpServer {
     {
       title: "List Discord channels",
       description:
-        "List a server's channels and active threads, with their IDs. " +
+        "List a server's channels and active threads, with their IDs. A forum's posts are threads. " +
+        "Older threads are in list_archived_threads. " +
         "The bot may lack permission to read some of them.",
       inputSchema: z.object({ server_id: id.describe("From list_servers") }),
       annotations: readOnly,
     },
     async ({ server_id }) => json(await discord.listChannels(server_id)),
+  );
+
+  server.registerTool(
+    "list_archived_threads",
+    {
+      title: "List archived Discord threads",
+      description:
+        "List a channel's archived threads, or a forum's archived posts, most recently archived first. " +
+        "Discord archives a thread after a time without new messages. Read one with read_messages. " +
+        "If has_more is true, pass the last thread's archived time as before to see older ones.",
+      inputSchema: z.object({
+        channel_id: id.describe("A text, announcement, forum or media channel from list_channels"),
+        before: z.iso.datetime({ offset: true }).optional().describe("An ISO 8601 time with a time zone"),
+      }),
+      annotations: readOnly,
+    },
+    async ({ channel_id, before }) => json(await discord.listArchivedThreads(channel_id, before)),
   );
 
   const position = z.string().optional();
