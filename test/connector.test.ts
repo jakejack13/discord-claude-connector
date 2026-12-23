@@ -22,6 +22,7 @@ const message = (id: string, content: string, type = 0) => ({
 });
 
 const routes: Record<string, unknown> = {
+  "/users/@me/guilds": [{ id: SERVER, name: "Test server" }, { id: "999999999999999999", name: "Not connected" }],
   [`/guilds/${SERVER}/channels`]: channels,
   [`/guilds/${SERVER}/threads/active`]: { threads: [thread] },
   [`/channels/${GENERAL}`]: channels[0],
@@ -43,7 +44,7 @@ async function connect(channelIds: string[] = [], override?: (url: URL) => Respo
     const body = routes[url.pathname.replace("/api/v10", "")];
     return override?.(url) ?? (body ? Response.json(body) : new Response(null, { status: 404 }));
   };
-  const discord = new Discord({ token: "secret-token", serverId: SERVER, channelIds, viewerId: null }, fakeFetch);
+  const discord = new Discord({ token: "secret-token", serverIds: [SERVER], channelIds, viewerId: null }, fakeFetch);
   const client = new Client({ name: "test", version: "1" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([createServer(discord).connect(a), client.connect(b)]);
@@ -58,12 +59,17 @@ async function connect(channelIds: string[] = [], override?: (url: URL) => Respo
 
 test("offers only read-only tools", async () => {
   const { tools } = await (await connect()).client.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name), ["list_channels", "read_messages"]);
+  assert.deepEqual(tools.map((tool) => tool.name), ["list_servers", "list_channels", "read_messages"]);
   assert.ok(tools.every((tool) => tool.annotations?.readOnlyHint));
 });
 
+test("lists only connected servers", async () => {
+  const { data } = await (await connect()).call("list_servers");
+  assert.deepEqual(data, [{ id: SERVER, name: "Test server" }]);
+});
+
 test("lists channels and threads, without categories", async () => {
-  const { data } = await (await connect()).call("list_channels");
+  const { data } = await (await connect()).call("list_channels", { server_id: SERVER });
   assert.deepEqual(data.map((c: { name: string }) => c.name), ["general", "secret", "ideas"]);
   assert.equal(data[2].parent, "general");
 });
@@ -108,7 +114,7 @@ test("labels Discord's own notices, and only those", async () => {
 
 test("the channel list limits both tools and includes threads", async () => {
   const { call, requests } = await connect([GENERAL]);
-  const { data } = await call("list_channels");
+  const { data } = await call("list_channels", { server_id: SERVER });
   assert.deepEqual(data.map((c: { name: string }) => c.name), ["general", "ideas"]);
   assert.equal((await call("read_messages", { channel_id: THREAD })).isError, false);
   assert.equal((await call("read_messages", { channel_id: SECRET })).isError, true);
@@ -142,7 +148,7 @@ test("retries once after a short rate limit", async () => {
 
 test("explains Discord errors without revealing the token", async () => {
   const { call } = await connect([], () => new Response(null, { status: 401 }));
-  const result = await call("list_channels");
+  const result = await call("list_channels", { server_id: SERVER });
   assert.equal(result.isError, true);
   assert.match(result.text, /rejected the bot token/);
   assert.doesNotMatch(result.text, /secret-token/);

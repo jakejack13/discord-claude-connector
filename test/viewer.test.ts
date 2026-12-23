@@ -86,7 +86,7 @@ const threads = [
 function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], failing = "" } = {}) {
   const state = { roles };
   const paths: string[] = [];
-  const discord = new Discord({ token: "t", serverId: SERVER, channelIds, viewerId: VIEWER }, async (input) => {
+  const discord = new Discord({ token: "t", serverIds: [SERVER], channelIds, viewerId: VIEWER }, async (input) => {
     const path = new URL(String(input)).pathname.replace("/api/v10", "");
     paths.push(path);
     if (failing && path.endsWith(failing)) return new Response(null, { status: 500 });
@@ -102,7 +102,7 @@ function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], fail
     }
     return routes[path] ? Response.json(routes[path]) : new Response(null, { status: 404 });
   });
-  const names = async () => (await discord.listChannels()).map(({ name }) => name);
+  const names = async () => (await discord.listChannels(SERVER)).map(({ name }) => name);
   const read = (id: string) => discord.readMessages(id, { limit: 1 });
   const readAny = () => paths.some((path) => path.endsWith("/messages"));
   return { state, names, read, readAny };
@@ -131,8 +131,8 @@ test("a lost role or membership counts on the next request", async () => {
   state.roles = [];
   await assert.rejects(read(STAFF));
   state.roles = null;
-  await assert.rejects(read(OPEN), /not in this server/);
-  await assert.rejects(names(), /not in this server/);
+  await assert.rejects(read(OPEN), /not available/);
+  await assert.rejects(names(), /not available/);
 });
 
 test("an empty channel list means no channels", async () => {

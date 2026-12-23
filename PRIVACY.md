@@ -4,7 +4,7 @@ This covers the hosted version of the Discord Claude connector. Whoever deploys 
 
 ## What it reads
 
-When you ask Claude to read Discord, the connector gets the channel list or messages you asked for from Discord. It covers only the channels its owner has turned on, and only those you can read in Discord yourself. It checks your access on every request.
+When you ask Claude to read Discord, the connector gets the server list, channel list or messages you asked for from Discord. It covers only the servers and channels its owner has turned on, and only those you can open in Discord yourself. It checks your access on every request.
 
 Messages include their authors' display names and the names of attached files. Private threads and links to attachments are left out.
 
@@ -17,7 +17,7 @@ People with access to a channel can use Claude to read messages that others wrot
 ## What it keeps
 
 - Your Discord account ID, stored with your sign-in so it knows whose access to check. It is removed after 30 days without use.
-- No messages, names, channel names or Discord sign-in tokens, in storage or in logs.
+- No messages, names, server or channel names or Discord sign-in tokens, in storage or in logs.
 
 ## Your choices
 

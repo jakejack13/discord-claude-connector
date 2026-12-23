@@ -40,8 +40,11 @@ const SYSTEM_EVENTS: Record<number, string> = {
 
 export interface Config {
   token: string;
-  serverId: string;
-  /** Empty means every channel in the server that the bot can see, or no channels when viewerId is set. */
+  serverIds: string[];
+  /**
+   * Channels from any of the servers. Empty means every channel in them that the bot can see,
+   * or no channels when viewerId is set.
+   */
   channelIds: string[];
   /**
    * The Discord user to read as. They get only what they can read in Discord themselves, checked on every call.
@@ -148,18 +151,23 @@ export class Discord {
     this.#fetch = (input, init) => fetchImpl(input, init);
   }
 
-  async listChannels() {
-    const [channels, viewerCanRead, active] = await Promise.all([
-      this.#getChannels(),
-      this.#getViewerCheck(),
-      this.#get<{ threads: Channel[] }>(`/guilds/${this.#config.serverId}/threads/active`),
-    ]);
-    const names = new Map(channels.map((channel) => [channel.id, channel.name]));
-    return [...channels, ...active.threads]
-      .filter(
-        (channel) =>
-          channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && viewerCanRead(channel, channels),
-      )
+  /** The connected servers, or with a viewer, only the ones that person is in. */
+  async listServers() {
+    const servers = await this.#get<{ id: string; name: string }[]>("/users/@me/guilds");
+    const connected = servers.filter(({ id }) => this.#config.serverIds.includes(id));
+    const members = await Promise.all(connected.map(({ id }) => this.#getMember(id)));
+    return connected.filter((_, i) => members[i]).map(({ id, name }) => ({ id, name }));
+  }
+
+  async listChannels(serverId: string) {
+    const access = await this.#getAccess(serverId);
+    // The same error whether the server isn't connected or the person isn't in it.
+    if (!access) throw new Error("That server does not exist, or is not available through this connector.");
+
+    const { threads } = await this.#get<{ threads: Channel[] }>(`/guilds/${serverId}/threads/active`);
+    const names = new Map(access.channels.map((channel) => [channel.id, channel.name]));
+    return [...access.channels, ...threads]
+      .filter((channel) => channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && access.canRead(channel))
       .map((channel) => ({
         id: channel.id,
         name: channel.name,
@@ -176,17 +184,11 @@ export class Discord {
     if (before) query.set("before", toMessageId(before));
     if (after) query.set("after", toMessageId(after));
 
+    // Access is checked in the server that Discord says the channel belongs to.
+    const channel = await ifAvailable(this.#get<Channel>(`/channels/${channelId}`));
+    const access = channel?.guild_id && this.#isAllowed(channel) ? await this.#getAccess(channel.guild_id) : undefined;
     // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
-    const [channel, channels, viewerCanRead] = await Promise.all([
-      ifAvailable(this.#get<Channel>(`/channels/${channelId}`)),
-      this.#getChannels(),
-      this.#getViewerCheck(),
-    ]);
-    if (
-      channel?.guild_id !== this.#config.serverId ||
-      !this.#isAllowed(channel) ||
-      !viewerCanRead(channel, channels)
-    ) {
+    if (!channel || !access?.canRead(channel)) {
       throw new Error("That channel does not exist, or is not available through this connector.");
     }
     const messages = await this.#get<Message[]>(`/channels/${channelId}/messages?${query}`);
@@ -208,27 +210,35 @@ export class Discord {
     );
   }
 
-  #getChannels() {
-    return this.#get<Channel[]>(`/guilds/${this.#config.serverId}/channels`);
+  /** The viewer's current membership, or undefined if they aren't in the server. */
+  async #getMember(serverId: string): Promise<Member | undefined> {
+    const { viewerId } = this.#config;
+    if (viewerId === null) return { roles: [] };
+    return ifAvailable(this.#get<Member>(`/guilds/${serverId}/members/${viewerId}`));
   }
 
-  /** Loads the viewer's current roles. Nothing is cached, so a lost role or membership counts at once. */
-  async #getViewerCheck(): Promise<(channel: Channel, channels: Channel[]) => boolean> {
-    const { serverId, viewerId } = this.#config;
-    if (viewerId === null) return () => true;
+  /**
+   * Loads what is needed to check access in one server, or undefined if there is none.
+   * Nothing is cached, so a lost role or membership counts at once.
+   */
+  async #getAccess(serverId: string) {
+    const { serverIds, viewerId } = this.#config;
+    if (!serverIds.includes(serverId)) return undefined;
+    const member = await this.#getMember(serverId);
+    if (!member) return undefined;
 
-    const [guild, member] = await Promise.all([
-      this.#get<Guild>(`/guilds/${serverId}`),
-      ifAvailable(this.#get<Member>(`/guilds/${serverId}/members/${viewerId}`)),
+    const [channels, guild] = await Promise.all([
+      this.#get<Channel[]>(`/guilds/${serverId}/channels`),
+      viewerId === null ? undefined : this.#get<Guild>(`/guilds/${serverId}`),
     ]);
-    if (!member) throw new Error("Your Discord account is not in this server.");
-
-    return ({ id, type, parent_id }, channels) => {
-      if (type === PRIVATE_THREAD) return false;
+    const viewerCanRead = ({ id, type, parent_id }: Channel) => {
+      if (viewerId === null) return true;
+      if (!guild || type === PRIVATE_THREAD) return false;
       // A thread takes its permissions from its parent channel.
       const source = channels.find((channel) => channel.id === (isThread(type) ? parent_id : id));
       return !!source && canRead(viewerId, member, guild, source);
     };
+    return { channels, canRead: viewerCanRead };
   }
 
   async #get<T>(path: string, retry = true): Promise<T> {

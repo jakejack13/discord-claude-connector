@@ -173,7 +173,7 @@ async function signIn(request: Request, env: Env): Promise<Response> {
 function handleMcp(request: Request, env: Env, userId: string) {
   const discord = new Discord({
     token: env.DISCORD_BOT_TOKEN,
-    serverId: env.DISCORD_SERVER_ID,
+    serverIds: parseIds(env.DISCORD_SERVER_ID),
     channelIds: parseIds(env.DISCORD_CHANNEL_IDS),
     viewerId: userId,
   });
