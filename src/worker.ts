@@ -34,7 +34,10 @@ const text = (message: string, status: number) => new Response(message, { status
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-function consentPage({ clientName, clientDomain, redirectHost, redirectIsLoopback }: ConsentDescription, handle: string) {
+function consentPage(
+  { clientName, clientDomain, redirectHost, redirectIsLoopback }: ConsentDescription,
+  handle: string,
+) {
   return `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">

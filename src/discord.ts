@@ -129,7 +129,10 @@ export interface SearchOptions extends ReadOptions {
 /** Reads a comma-separated list of IDs, or the word "all". */
 export function parseIds(value = ""): Ids {
   if (value.trim().toLowerCase() === "all") return "all";
-  return value.split(",").map((id) => id.trim()).filter(Boolean);
+  return value
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
 }
 
 const includes = (ids: Ids, id: string) => ids === "all" || ids.includes(id);
@@ -299,9 +302,10 @@ export class Discord {
     const { channel, access } = await this.#openChannel(channelId);
     const query = new URLSearchParams({ limit: "50" });
     if (before) query.set("before", before);
-    const { items, has_more } = await this.#get<{ items: { pinned_at: string; message: Message }[]; has_more: boolean }>(
-      `/channels/${channelId}/messages/pins?${query}`,
-    );
+    const { items, has_more } = await this.#get<{
+      items: { pinned_at: string; message: Message }[];
+      has_more: boolean;
+    }>(`/channels/${channelId}/messages/pins?${query}`);
     return {
       channel: channel.name,
       pins: items.map(({ pinned_at, message }) => ({ pinned_at, ...formatMessage(message, access.names) })),
@@ -432,8 +436,10 @@ export class Discord {
       );
     }
     if (response.status === 401) throw new DiscordError(response.status, "Discord rejected the bot token.");
-    if (response.status === 403) throw new DiscordError(response.status, "The bot does not have permission to read that.");
-    if (response.status === 404) throw new DiscordError(response.status, "Discord could not find that server or channel.");
+    if (response.status === 403)
+      throw new DiscordError(response.status, "The bot does not have permission to read that.");
+    if (response.status === 404)
+      throw new DiscordError(response.status, "Discord could not find that server or channel.");
     throw new DiscordError(response.status, `Discord returned an error (${response.status}).`);
   }
 }

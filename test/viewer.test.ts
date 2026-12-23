@@ -72,7 +72,10 @@ test("the owner and administrators can read everything", () => {
 const channels = [
   { id: OPEN, type: 0, name: "open", guild_id: SERVER },
   {
-    id: STAFF, type: 0, name: "staff", guild_id: SERVER,
+    id: STAFF,
+    type: 0,
+    name: "staff",
+    guild_id: SERVER,
     permission_overwrites: [overwrite(SERVER, 0n, VIEW), overwrite(STAFF_ROLE, VIEW, 0n)],
   },
   { id: UNLISTED, type: 0, name: "unlisted", guild_id: SERVER },
@@ -83,7 +86,12 @@ const threads = [
   { id: PRIVATE_THREAD, type: 12, name: "private thread", guild_id: SERVER, parent_id: OPEN },
 ];
 
-function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], failing = "", messages = [] as object[] } = {}) {
+function setUp({
+  roles = [] as string[] | null,
+  channelIds = [OPEN, STAFF],
+  failing = "",
+  messages = [] as object[],
+} = {}) {
   const state = { roles };
   const paths: string[] = [];
   const discord = new Discord({ token: "t", serverIds: [SERVER], channelIds, viewerId: VIEWER }, async (input) => {
@@ -101,7 +109,8 @@ function setUp({ roles = [] as string[] | null, channelIds = [OPEN, STAFF], fail
       routes[`/channels/${channel.id}/messages`] = messages;
       routes[`/channels/${channel.id}/messages/pins`] = { items: [], has_more: false };
       routes[`/channels/${channel.id}/threads/archived/public`] = {
-        threads: threads.filter(({ parent_id }) => parent_id === channel.id), has_more: false,
+        threads: threads.filter(({ parent_id }) => parent_id === channel.id),
+        has_more: false,
       };
     }
     return routes[path] ? Response.json(routes[path]) : new Response(null, { status: 404 });
@@ -135,13 +144,20 @@ test("gives hidden, unlisted, private and missing channels the same error, witho
 });
 
 test("names mentioned channels only if the person can read them", async () => {
-  const messages = [{
-    id: "600000000000000001", channel_id: OPEN, type: 0, timestamp: "2026-12-23T12:00:00Z",
-    content: `<#${OPEN}> <#${STAFF}> <#${UNLISTED}>`, author: { id: OWNER, username: "owner" },
-    mentions: [], attachments: [], embeds: [],
-  }];
-  const content = async (roles: string[]) =>
-    (await setUp({ roles, messages }).read(OPEN)).messages[0].content;
+  const messages = [
+    {
+      id: "600000000000000001",
+      channel_id: OPEN,
+      type: 0,
+      timestamp: "2026-12-23T12:00:00Z",
+      content: `<#${OPEN}> <#${STAFF}> <#${UNLISTED}>`,
+      author: { id: OWNER, username: "owner" },
+      mentions: [],
+      attachments: [],
+      embeds: [],
+    },
+  ];
+  const content = async (roles: string[]) => (await setUp({ roles, messages }).read(OPEN)).messages[0].content;
   assert.equal(await content([]), `#open <#${STAFF}> <#${UNLISTED}>`);
   assert.equal(await content([STAFF_ROLE]), `#open #staff <#${UNLISTED}>`);
 });
