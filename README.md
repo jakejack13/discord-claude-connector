@@ -51,7 +51,7 @@ Then ask Claude, "What are the latest messages in general?"
 
 You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free plan is enough to start. Do steps 1 and 2 above first.
 
-1. Keep the bot private. In the Discord developer portal, set **Install Link** to **None** on the **Installation** page and save. Then turn off **Public Bot** on the **Bot** page.
+1. Keep the bot private, so that only you can add it to a server. With the settings below, adding it is what turns a server on. In the Discord developer portal, set **Install Link** to **None** on the **Installation** page and save. Then turn off **Public Bot** on the **Bot** page.
 2. Deploy from the project folder:
 
    ```sh
@@ -70,16 +70,17 @@ You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free p
    pnpm exec wrangler secret put DISCORD_CHANNEL_IDS
    ```
 
-   `DISCORD_CLIENT_ID` is the Application ID. `DISCORD_CHANNEL_IDS` is required here: list each channel to turn on, separated by commas. Threads follow their channel. For several servers, list all their IDs in `DISCORD_SERVER_ID`, and the channels from all of them together in `DISCORD_CHANNEL_IDS`.
+   `DISCORD_CLIENT_ID` is the Application ID. Enter `all` for `DISCORD_SERVER_ID` and `DISCORD_CHANNEL_IDS` to cover every server the bot is in and every channel it can see there. To cover less, enter IDs separated by commas instead, with the channels from all your servers in one list. Threads follow their channel. A blank setting allows nothing.
 4. On the **OAuth2** page of the Discord developer portal, add a redirect to the connector's address with `/callback` on the end, and save.
 5. In Claude, open **Customize > Connectors**, add a custom connector with the connector's address and `/mcp` on the end, and sign in with Discord.
 
-Before you turn on a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
+Before you add the bot to a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
 
 ### Add another server
 
-1. Add the bot to it, as in step 2 of the bot setup. This alone turns nothing on.
-2. Run the `DISCORD_SERVER_ID` and `DISCORD_CHANNEL_IDS` commands above again with the full lists. Each replaces the old list, and Cloudflare won't show you the old one, so keep a private copy.
+Tell its members first, then add the bot, as in step 2 of the bot setup. With both settings on `all`, that turns the server on straight away, along with every channel the bot can see, including new ones. To keep a channel out, deny the bot **View Channel** in that channel's permissions. Private channels stay out until someone adds the bot to them.
+
+If you use lists instead, run the two `secret put` commands again with the full lists. Each replaces the old list, and Cloudflare won't show you the old one, so keep a private copy.
 
 One bot token covers every server, so give an especially sensitive server its own bot and deployment. Cloudflare's free plan allows 50 calls per request, which is enough for 49 connected servers.
 
@@ -87,7 +88,7 @@ One bot token covers every server, so give an especially sensitive server its ow
 
 Any member of a connected server can connect, and sees only the servers they are in. On every request, the connector asks Discord whether that person is still in that server and can read that channel. It leaves out private threads. If a check fails, it returns nothing.
 
-It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](PRIVACY.md), and share it with a server's members before you turn the connector on.
+It stores each person's Discord account ID with their sign-in, and never stores or logs messages. A sign-in lasts until it goes unused for 30 days. See the [privacy policy](PRIVACY.md), and share it with a server's members before you add the bot.
 
 ## Development
 
