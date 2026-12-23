@@ -50,3 +50,7 @@ npm run typecheck
 ```
 
 Claude on the web, on mobile and in Duet can't reach a connector on your computer. That needs a hosted HTTPS version with sign-in, which isn't built yet. `src/server.ts` and `src/discord.ts` don't depend on how it is hosted.
+
+## License
+
+[MIT](LICENSE)
