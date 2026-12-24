@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request replaces its older run. Runs on main have their own group, so they always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -31,6 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     # Usually two or three minutes, mostly waiting for Discord's limit on searches.
     timeout-minutes: 10
+    # Every run shares the test bot and its rate limits, so they take turns.
+    concurrency:
+      group: discord
+      queue: max
     # Actions are pinned and nothing is installed, because this job holds the test bot's token.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

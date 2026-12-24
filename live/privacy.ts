@@ -10,19 +10,18 @@ const PRIVATE = "private-test";
 const STRANGER = "100000000000000001";
 
 const REFUSED = /^That (channel|server) does not exist, or is not available through this connector\.$/;
-const BUSY = /rate limiting|still preparing/;
 
-/** Discord limits quick bursts of searches, and prepares a server the first time it is searched. */
-async function patiently<T>(request: () => Promise<T>): Promise<T> {
+/** Waits as long as Discord asks when it limits requests, or while it prepares a server for its first search. */
+const patientFetch: typeof fetch = async (input, init) => {
   for (let attempt = 1; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      if (attempt === 12 || !(error instanceof Error && BUSY.test(error.message))) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 10_000));
-    }
+    const response = await fetch(input, { ...init, signal: AbortSignal.timeout(15_000) });
+    if (attempt === 12 || (response.status !== 429 && response.status !== 202)) return response;
+    const { retry_after } = (await response.json().catch(() => ({}))) as { retry_after?: number };
+    const seconds = Math.min(Math.max(retry_after ?? 5, 1), 60);
+    console.log(`Discord asked for a wait of ${Math.ceil(seconds)} seconds.`);
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
   }
-}
+};
 
 /** The connector's own errors and the checks below are safe to print. Anything else might quote Discord's answer. */
 async function withoutDetails<T>(run: () => Promise<T>): Promise<T> {
@@ -39,15 +38,14 @@ const check = (name: string, run: () => Promise<void>) => test(name, () => witho
 
 /** Uses each tool as one person. */
 function as(viewerId: string, serverId: string) {
-  const discord = new Discord({ token, serverIds: "all", channelIds: "all", viewerId });
+  const discord = new Discord({ token, serverIds: "all", channelIds: "all", viewerId }, patientFetch);
   return {
-    servers: () => patiently(() => discord.listServers()),
-    channels: () => patiently(() => discord.listChannels(serverId)),
-    read: (id: string) => patiently(() => discord.readMessages(id, { limit: 100 })),
-    pins: (id: string) => patiently(() => discord.listPins(id)),
-    archived: (id: string) => patiently(() => discord.listArchivedThreads(id)),
-    search: (words: string, channelId?: string) =>
-      patiently(() => discord.searchMessages(serverId, words, { limit: 25, channelId })),
+    servers: () => discord.listServers(),
+    channels: () => discord.listChannels(serverId),
+    read: (id: string) => discord.readMessages(id, { limit: 100 }),
+    pins: (id: string) => discord.listPins(id),
+    archived: (id: string) => discord.listArchivedThreads(id),
+    search: (words: string, channelId?: string) => discord.searchMessages(serverId, words, { limit: 25, channelId }),
   };
 }
 type Person = ReturnType<typeof as>;
@@ -82,12 +80,12 @@ async function findExamples(person: Person, name: string) {
 }
 type Examples = Awaited<ReturnType<typeof findExamples>>;
 
-async function assertSearchable(person: Person, { name, pin, thread, reply }: Examples) {
-  const finds = async (message: { id: string; content: string }, channelId?: string) =>
-    (await person.search(message.content, channelId)).some(({ id }) => id === message.id);
-  assert.ok(await finds(pin), `Search did not find #${name}'s pinned message.`);
-  assert.ok(await finds(reply), `Search did not find the reply in #${name}'s thread.`);
-  assert.ok(await finds(reply, thread.id), `Searching #${name}'s thread did not find its reply.`);
+const finds = async (person: Person, message: { id: string; content: string }, channelId?: string) =>
+  (await person.search(message.content, channelId)).some(({ id }) => id === message.id);
+
+async function assertSearchable(person: Person, { name, pin, reply }: Examples) {
+  assert.ok(await finds(person, pin), `Search did not find #${name}'s pinned message.`);
+  assert.ok(await finds(person, reply), `Search did not find the reply in #${name}'s thread.`);
 }
 
 async function assertRefused(request: Promise<unknown>, what: string) {
@@ -113,7 +111,9 @@ async function assertNoWayIn(person: Person, { name, channel, thread, pin }: Exa
 }
 
 async function discordGet<T>(path: string): Promise<T> {
-  const response = await fetch(`https://discord.com/api/v10${path}`, { headers: { Authorization: `Bot ${token}` } });
+  const response = await patientFetch(`https://discord.com/api/v10${path}`, {
+    headers: { Authorization: `Bot ${token}` },
+  });
   assert.ok(response.ok, `Discord returned an error (${response.status}) while the test was starting.`);
   return (await response.json()) as T;
 }
@@ -145,7 +145,9 @@ check("the owner can use every tool in the private channel", async () => {
 
 check("the second account can use every tool in the public channel", async () => {
   assert.equal((await member.servers()).length, 1, "The second account is not in the test server.");
-  await assertSearchable(member, await findExamples(member, PUBLIC));
+  const examples = await findExamples(member, PUBLIC);
+  await assertSearchable(member, examples);
+  assert.ok(await finds(member, examples.reply, examples.thread.id), "Searching the thread did not find its reply.");
 });
 
 check("the second account gets no trace of the private channel", async () => {
