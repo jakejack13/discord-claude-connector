@@ -27,6 +27,7 @@ jobs:
   # Runs the access checks against the real Discord. docs/testing.md has the setup.
   discord:
     runs-on: ubuntu-latest
+    # Usually two or three minutes, mostly waiting for Discord's limit on searches.
     timeout-minutes: 10
     # Actions are pinned and nothing is installed, because this job holds the test bot's token.
     steps:
