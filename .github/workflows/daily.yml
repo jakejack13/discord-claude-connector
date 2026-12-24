@@ -1,4 +1,4 @@
-# Runs the CI checks every day, in case something changes on Discord's side. It never deploys.
+# Runs the test against the real Discord every day, in case something changes on Discord's side. It never deploys.
 # It has its own file because GitHub disables scheduled workflows after 60 days without activity in the repository.
 name: Daily
 
@@ -11,6 +11,19 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
-    secrets: inherit
+  # The same as the discord job in ci.yml.
+  discord:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: discord
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node --test live/privacy.ts
+        env:
+          TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
+          TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
