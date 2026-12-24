@@ -27,11 +27,11 @@ You need a [Cloudflare account](https://dash.cloudflare.com/sign-up); the free p
 4. On the **OAuth2** page of the Discord developer portal, add a redirect to the connector's address with `/callback` on the end, and save.
 5. In Claude, open **Customize > Connectors**, add a custom connector with the connector's address and `/mcp` on the end, and sign in with Discord.
 
-Before you add the bot to a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account.
+Before you add the bot to a private server, test with a second Discord account that can't see one of the channels. Claude should neither list nor read that channel for that account. [Test against the real Discord](testing.md) automates most of this.
 
 ## Deploy automatically
 
-Once the connector is live, GitHub can deploy each merge to `main` after the lint, type check and tests pass. A deploy keeps everyone's sign-ins and the settings from step 3 above, and doesn't need the storage ID.
+Once the connector is live, GitHub can deploy each merge to `main` after the lint, type check and tests pass, including the [test against the real Discord](testing.md). A deploy keeps everyone's sign-ins and the settings from step 3 above, and doesn't need the storage ID.
 
 1. In the Cloudflare dashboard, open [Account API tokens](https://dash.cloudflare.com/?to=/:account/api-tokens) and create a token from scratch. Set its scope to **Specified Workers**, choose `discord-claude-connector`, pick the **Editor** role, and add nothing else. Treat this token like the bot token: whoever holds it can replace the connector's code.
 2. In the GitHub repository, open **Settings > Environments** and create an environment named `production`.
