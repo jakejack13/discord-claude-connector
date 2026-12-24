@@ -1,8 +1,11 @@
 // Runs the real deploy command against a simulated Cloudflare API.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
 
@@ -44,6 +47,9 @@ test("a deploy keeps the live connector's sign-ins and Discord settings", async 
   });
   await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
 
+  const folder = mkdtempSync(join(tmpdir(), "deploy-"));
+  const WRANGLER_OUTPUT_FILE_PATH = join(folder, "deploy.ndjson");
+  let output = "";
   try {
     await promisify(execFile)("pnpm", ["run", "deploy"], {
       env: {
@@ -54,9 +60,12 @@ test("a deploy keeps the live connector's sign-ins and Discord settings", async 
         CLOUDFLARE_API_BASE_URL: `http://127.0.0.1:${(api.address() as AddressInfo).port}`,
         CLOUDFLARE_ACCOUNT_ID: "test-account",
         CLOUDFLARE_API_TOKEN: "test-token",
+        WRANGLER_OUTPUT_FILE_PATH,
       },
     });
+    output = readFileSync(WRANGLER_OUTPUT_FILE_PATH, "utf8");
   } finally {
+    rmSync(folder, { recursive: true });
     api.close();
   }
 
@@ -67,4 +76,7 @@ test("a deploy keeps the live connector's sign-ins and Discord settings", async 
   assert.ok(storage.type === "inherit" || storage.namespace_id, "the sign-in storage would change");
   assert.ok(!calls.includes("POST /storage/kv/namespaces"), "new, empty sign-in storage would be created");
   assert.ok(keep_bindings.includes("secret_text"), "the Discord settings would be removed");
+  // live/deployed.ts reads the connector's address from here.
+  const deploy = output.split("\n").find((line) => line.includes('"type":"deploy"'));
+  assert.deepEqual(JSON.parse(deploy ?? "{}").targets, ["https://connector.example.workers.dev"]);
 });

@@ -38,7 +38,7 @@ Once the connector is live, GitHub can deploy each merge to `main` after the lin
 3. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main`. This keeps the token away from pull requests and other branches.
 4. Under **Environment secrets**, add `CLOUDFLARE_API_TOKEN` with the token and `CLOUDFLARE_ACCOUNT_ID` with your account ID.
 
-Every merge to `main` now goes live by itself. You can follow it on the **Actions** tab. To undo a deploy, run `pnpm exec wrangler rollback`.
+Every merge to `main` now goes live by itself. You can follow it on the **Actions** tab. After each deploy, GitHub checks that the live connector answers and refuses anyone who isn't signed in. If that fails, the new version is still live. To undo a deploy, run `pnpm exec wrangler rollback`.
 
 If you'd rather approve each deploy, turn on **Required reviewers** in the `production` environment, add yourself, leave **Prevent self-review** off, and turn off **Allow administrators to bypass configured protection rules**. Each deploy then waits on the **Actions** tab until you choose **Review deployments** and approve it. If another merge lands first, only the newest one waits.
 
