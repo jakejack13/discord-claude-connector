@@ -43,7 +43,7 @@ export function canRead(userId: string, member: Member, guild: Guild, channel: G
   for (const ids of [[guild.id], member.roles, [userId]]) {
     let allow = 0n;
     let deny = 0n;
-    for (const overwrite of channel.permission_overwrites ?? []) {
+    for (const overwrite of [] as NonNullable<GuildChannel["permission_overwrites"]>) {
       if (!ids.includes(overwrite.id)) continue;
       allow |= BigInt(overwrite.allow);
       deny |= BigInt(overwrite.deny);
