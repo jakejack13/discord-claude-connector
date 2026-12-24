@@ -24,9 +24,24 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  # Runs the access checks against the real Discord. docs/testing.md has the setup.
+  discord:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Actions are pinned and nothing is installed, because this job holds the test bot's token.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: node --test live/privacy.ts
+        env:
+          TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
+          TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
+
   deploy:
     if: github.event_name == 'push'
-    needs: test
+    needs: [test, discord]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Holds the Cloudflare token, and waits for approval if the environment asks for it.
