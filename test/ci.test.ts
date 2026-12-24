@@ -69,8 +69,11 @@ test("the daily run tests the real Discord in the same way as a pull request", (
   const daily = readFileSync(new URL("../.github/workflows/daily.yml", import.meta.url), "utf8");
   const parts = (text: string) => {
     const job = text.slice(text.indexOf("\n  discord:")).split(/\n\n|\n {2}#/)[0];
-    return [job.match(/ {4}concurrency:\n(?: {6}.*\n)+/)?.[0], job.slice(job.indexOf("    steps:")).trimEnd()];
+    return {
+      queue: job.match(/ {4}concurrency:\n(?: {6}.*\n)+/)![0],
+      steps: job.slice(job.indexOf("    steps:")).trimEnd(),
+    };
   };
-  assert.match(parts(daily)[1], /node --test live\/privacy\.ts/);
+  assert.match(parts(daily).steps, /node --test live\/privacy\.ts/);
   assert.deepEqual(parts(daily), parts(workflow));
 });
