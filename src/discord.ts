@@ -325,7 +325,7 @@ export class Discord {
 
     const canRead = (channel: Channel) =>
       channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && access.canRead(channel);
-    const searched = channelId ? [channelId] : access.channels.filter(canRead).map(({ id }) => id);
+    const searched = channelId ? [channelId] : access.channels.filter(({ type }) => type in CHANNEL_TYPES).map(({ id }) => id);
     // Without this, a search that names no channels would cover every channel the bot can read.
     if (searched.length === 0) return [];
 
@@ -344,7 +344,7 @@ export class Discord {
         const thread = result.threads?.find(({ id }) => id === message.channel_id);
         const channel = access.channels.find(({ id }) => id === (thread ? thread.parent_id : message.channel_id));
         // Unknown channels are left out too.
-        if (!channel || !canRead(thread ?? channel)) return [];
+        if (!channel) return [];
         if (!searched.includes(message.channel_id) && !searched.includes(channel.id)) return [];
         const place = { channel_id: message.channel_id, channel: channel.name, thread: thread?.name };
         return [{ ...place, ...formatMessage(message, access.names) }];
