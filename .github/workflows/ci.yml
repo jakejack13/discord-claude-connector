@@ -27,7 +27,7 @@ jobs:
   # Runs the access checks against the real Discord. docs/testing.md has the setup.
   discord:
     # GitHub doesn't give Dependabot's pull requests the secrets. This still runs on main before a deploy.
-    if: github.actor != 'dependabot[bot]'
+    if: github.event_name != 'pull_request' || github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     # Usually two or three minutes, mostly waiting for Discord's limit on searches.
     timeout-minutes: 10

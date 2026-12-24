@@ -2,7 +2,7 @@
 
 `live/privacy.ts` runs the connector's code against a real server made for testing. It asks what two people can read there: the server's owner, and an ordinary member who can't see one channel. It only needs their user IDs, so it never signs in as anyone.
 
-CI runs it on every pull request and before every deploy. A failure stops the deploy. If the setup below is missing or incomplete, the test fails instead of skipping. Pull requests from forks don't get the secrets, so it always fails there.
+CI runs it on every pull request and before every deploy. A failure stops the deploy. If the setup below is missing or incomplete, the test fails instead of skipping. Pull requests from forks don't get the secrets, so it always fails there. Dependabot's pull requests don't get them either, so it is skipped there and first runs after the merge, before the deploy.
 
 ## Set it up
 
