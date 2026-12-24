@@ -40,6 +40,8 @@ Once the connector is live, GitHub can deploy each merge to `main` after the lin
 
 Every merge to `main` now goes live by itself. You can follow it on the **Actions** tab. After each deploy, GitHub checks that the live connector answers and refuses anyone who isn't signed in. If that fails, the new version is still live. To undo a deploy, run `pnpm exec wrangler rollback`.
 
+A deploy that passes this check becomes a numbered release (`v1`, `v2` and so on), which tags the commit and lists the pull requests in it. The number needs no choosing, and a failed deploy gets none.
+
 If you'd rather approve each deploy, turn on **Required reviewers** in the `production` environment, add yourself, leave **Prevent self-review** off, and turn off **Allow administrators to bypass configured protection rules**. Each deploy then waits on the **Actions** tab until you choose **Review deployments** and approve it. If another merge lands first, only the newest one waits.
 
 ## Add another server
