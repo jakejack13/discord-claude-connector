@@ -1,0 +1,16 @@
+# Runs the CI checks every day, in case something changes on Discord's side. It never deploys.
+# It has its own file because GitHub disables scheduled workflows after 60 days without activity in the repository.
+name: Daily
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit

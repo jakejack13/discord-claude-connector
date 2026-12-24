@@ -35,3 +35,10 @@ test("the final CI job passes only if every job passed, or Dependabot skipped th
   }
   assert.equal(passes({ discord: "skipped", test: "failure" }, true), false);
 });
+
+test("the daily run covers the same jobs, and only a merge deploys", () => {
+  const daily = readFileSync(new URL("../.github/workflows/daily.yml", import.meta.url), "utf8");
+  assert.match(daily, /\n {4}uses: \.\/\.github\/workflows\/ci\.yml\n/);
+  assert.match(workflow, /\n {2}workflow_call:\n/);
+  assert.match(jobs, /\n {2}deploy:\n {4}if: github\.event_name == 'push'\n/);
+});
