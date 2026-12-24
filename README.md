@@ -63,7 +63,7 @@ pnpm typecheck
 pnpm test
 ```
 
-`pnpm lint` also checks formatting. `pnpm format` fixes what it can.
+`pnpm lint` also checks formatting. `pnpm format` fixes what it can. `pnpm test` fails if the tests cover less than 95% of the lines it can measure, which leaves out `src/main.ts` and `src/worker.ts`.
 
 The tests in `test` simulate Discord. `test/worker.test.ts` runs the hosted version in Cloudflare's local runtime. `test/deploy.test.ts` runs a deploy against a simulated Cloudflare. `live/privacy.ts` checks who can read what in the real Discord; see [Test against the real Discord](docs/testing.md). `live/deployed.ts` checks the live connector, and runs only after a deploy. `src/main.ts` starts the local version and `src/worker.ts` the hosted one, and they share the rest.
 
