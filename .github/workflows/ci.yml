@@ -51,9 +51,23 @@ jobs:
           TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
           TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
 
+  # The one check that main's branch rules require. List every other job here, except the deploy.
+  ci:
+    needs: [test, discord]
+    # Without this, a failed job would skip this one, and GitHub counts a skipped check as passed.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: jq -e 'all(.[]; .result == "success") or (.discord.result == "skipped" and env.MAY_SKIP_DISCORD == "true" and all(del(.discord)[]; .result == "success"))' <<< "$RESULTS"
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          # Dependabot's pull requests don't get the test bot's token.
+          MAY_SKIP_DISCORD: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' }}
+
   deploy:
     if: github.event_name == 'push'
-    needs: [test, discord]
+    needs: ci
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Holds the Cloudflare token, and waits for approval if the environment asks for it.
