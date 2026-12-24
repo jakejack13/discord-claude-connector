@@ -1,16 +1,10 @@
 // Runs the built Worker in Cloudflare's local runtime, with Discord and Claude's client document simulated.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { after, before, test } from "node:test";
-import { convertV4MiniflareOptions, Miniflare, Response } from "miniflare";
+import { after, test } from "node:test";
+import { Response } from "miniflare";
+import { build, form, removeBuild, startLocal } from "../live/local.ts";
 
 const ORIGIN = "https://connector.example.workers.dev";
-const CLIENT = "https://claude.ai/oauth/test-client";
-const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const SERVER = "100000000000000001";
 const OPEN = "200000000000000001";
 const STAFF = "200000000000000002";
@@ -64,124 +58,25 @@ const discordApi: Record<string, unknown> = {
   ],
 };
 
-const sha256 = (value: string) => createHash("sha256").update(value).digest("base64url");
-
-// Set when the browser is sent to Discord, and checked when the Worker exchanges the code.
-let discordChallenge = "";
-
-/** Every request the Worker makes. The sign-in code is simply the user's ID, and the token contains it. */
-async function outbound(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  if (url.hostname !== "discord.com") {
-    return Response.json({
-      client_id: url.href,
-      client_name: "Claude <test>",
-      redirect_uris: [REDIRECT],
-      token_endpoint_auth_method: "none",
-    });
-  }
-  const path = url.pathname.replace("/api/v10", "");
-  const authorization = request.headers.get("authorization");
-  if (path === "/oauth2/token") {
-    const form = new URLSearchParams(await request.text());
-    if (sha256(form.get("code_verifier") ?? "") !== discordChallenge) return new Response(null, { status: 400 });
-    return Response.json({ access_token: `discord-token-${form.get("code")}` });
-  }
-  if (path === "/users/@me") return Response.json({ id: authorization?.replace("Bearer discord-token-", "") });
-  if (authorization !== "Bot bot-token") return new Response(null, { status: 401 });
+/** Answers the bot, and nobody else. */
+function discord(path: string, request: Request) {
+  if (request.headers.get("authorization") !== "Bot bot-token") return new Response(null, { status: 401 });
   return discordApi[path] ? Response.json(discordApi[path]) : new Response(null, { status: 404 });
 }
 
-let folder: string;
-let worker: Miniflare;
-const logs: string[] = [];
-const options = (bindings: Record<string, string>) =>
-  convertV4MiniflareOptions({
-    modules: true,
-    modulesRoot: folder,
-    scriptPath: join(folder, "worker.js"),
-    compatibilityDate: "2026-12-01",
-    compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
-    kvNamespaces: ["OAUTH_KV"],
-    bindings,
-    outboundService: outbound as never,
-    handleStructuredLogs: ({ message }) => logs.push(message),
-  });
 const settings = {
   DISCORD_BOT_TOKEN: "bot-token",
   DISCORD_CLIENT_ID: "1",
   DISCORD_SERVER_ID: SERVER,
   DISCORD_CHANNEL_IDS: `${OPEN},${STAFF}`,
 };
-
-before(() => {
-  folder = mkdtempSync(join(tmpdir(), "worker-"));
-  execFileSync("pnpm", ["exec", "wrangler", "deploy", "--dry-run", "--outdir", folder], {
-    env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    stdio: "pipe",
-  });
-  worker = new Miniflare(options(settings));
-});
+const folder = build();
+const local = startLocal({ folder, origin: ORIGIN, bindings: settings, discord });
+const { send, authorizePath, approve, signIn } = local;
 after(async () => {
-  await worker.dispose();
-  rmSync(folder, { recursive: true });
+  await local.stop();
+  removeBuild(folder);
 });
-
-const send = (path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
-  worker.dispatchFetch(ORIGIN + path, { redirect: "manual", ...init });
-const form = (values: Record<string, string>) => ({
-  method: "POST",
-  headers: { "content-type": "application/x-www-form-urlencoded" },
-  body: String(new URLSearchParams(values)),
-});
-const cookies = (response: { headers: { getSetCookie(): string[] } }) =>
-  response.headers
-    .getSetCookie()
-    .map((cookie) => cookie.split(";")[0])
-    .join("; ");
-
-const verifier = "v".repeat(64);
-const authorizePath = (clientId = CLIENT) =>
-  `/authorize?${new URLSearchParams({
-    client_id: clientId,
-    redirect_uri: REDIRECT,
-    response_type: "code",
-    state: "s",
-    resource: `${ORIGIN}/mcp`,
-    code_challenge: sha256(verifier),
-    code_challenge_method: "S256",
-  })}`;
-
-/** Opens the consent page and approves it. Returns where Discord would send the person back to, and their cookies. */
-async function approve() {
-  const page = await send(authorizePath());
-  const html = await page.text();
-  assert.equal(page.status, 200, html);
-  const handle = html.match(/name="handle" value="([^"]+)"/)![1];
-  const post = form({ handle, decision: "approve" });
-  const redirect = await send("/authorize", { ...post, headers: { ...post.headers, cookie: cookies(page) } });
-  const discordUrl = new URL(redirect.headers.get("location")!);
-  discordChallenge = discordUrl.searchParams.get("code_challenge")!;
-  return { html, discordUrl, state: discordUrl.searchParams.get("state")!, cookie: cookies(redirect) };
-}
-
-async function signIn(userId: string) {
-  const { state, cookie } = await approve();
-  const back = await send(`/callback?${new URLSearchParams({ code: userId, state })}`, { headers: { cookie } });
-  const location = new URL(back.headers.get("location")!);
-  assert.equal(location.origin + location.pathname, REDIRECT);
-  const token = await send(
-    "/token",
-    form({
-      grant_type: "authorization_code",
-      code: location.searchParams.get("code")!,
-      redirect_uri: REDIRECT,
-      client_id: CLIENT,
-      code_verifier: verifier,
-    }),
-  );
-  return (await token.json()) as { access_token: string; refresh_token: string };
-}
 
 async function callTool(token: string, name: string, args = {}) {
   const response = await send("/mcp", {
@@ -266,7 +161,7 @@ test("sends the person back to Claude if they decline in Discord", async () => {
 
 test("a refreshed sign-in stays the same person", async () => {
   const { refresh_token } = await signIn(MEMBER);
-  const response = await send("/token", form({ grant_type: "refresh_token", refresh_token, client_id: CLIENT }));
+  const response = await send("/token", form({ grant_type: "refresh_token", refresh_token, client_id: local.CLIENT }));
   const { access_token } = (await response.json()) as { access_token: string };
   assert.deepEqual(
     JSON.parse((await callTool(access_token, "list_channels", { server_id: SERVER })).text).map(
@@ -281,10 +176,10 @@ test("keeps the account ID for 30 days, and nothing else about the person or wha
   assert.match((await callTool(access_token, "read_messages", { channel_id: STAFF })).text, /private words/);
   await send("/callback?code=1&state=wrong");
 
-  const store = await worker.getKVNamespace("OAUTH_KV");
+  const store = await local.storage();
   const { keys } = await store.list();
   const values = await Promise.all(keys.map(({ name }) => store.get(name)));
-  const kept = JSON.stringify([keys, values, logs]);
+  const kept = JSON.stringify([keys, values, local.logs]);
   for (const secret of ["private words", "ada-name", "staff", "discord-token", "bot-token"]) {
     assert.ok(!kept.includes(secret), secret);
   }
@@ -295,12 +190,12 @@ test("keeps the account ID for 30 days, and nothing else about the person or wha
 });
 
 test("does nothing until every setting is filled in", async () => {
-  const unfinished = new Miniflare(options({ ...settings, DISCORD_CHANNEL_IDS: " " }));
+  const unfinished = startLocal({ folder, origin: ORIGIN, bindings: { ...settings, DISCORD_CHANNEL_IDS: " " } });
   try {
-    const response = await unfinished.dispatchFetch(`${ORIGIN}/mcp`);
+    const response = await unfinished.send("/mcp");
     assert.equal(response.status, 503);
     assert.match(await response.text(), /DISCORD_CHANNEL_IDS/);
   } finally {
-    await unfinished.dispose();
+    await unfinished.stop();
   }
 });

@@ -1,18 +1,9 @@
-// Checks the live connector after a deploy: it answers, and it refuses anyone who isn't signed in.
+// Checks a connector after a deploy, live or staging: it answers, and it refuses anyone who isn't signed in.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { deployedAddress } from "./address.ts";
 
-/** Wrangler writes what it deployed to this file, one JSON object per line. */
-const output = process.env.WRANGLER_OUTPUT_FILE_PATH;
-assert.ok(output, "WRANGLER_OUTPUT_FILE_PATH is not set.");
-const deploy = readFileSync(output, "utf8")
-  .trim()
-  .split("\n")
-  .map((line) => JSON.parse(line) as { type: string; targets?: string[] })
-  .find(({ type }) => type === "deploy");
-const address = deploy?.targets?.[0];
-assert.ok(address, "Wrangler did not say where it deployed the connector.");
+const address = deployedAddress();
 
 /** A new version can take a moment to answer, so this retries outages. It never retries an answer it dislikes. */
 async function send(path: string, init?: RequestInit): Promise<Response> {
