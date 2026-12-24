@@ -49,7 +49,7 @@ jobs:
           TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
           TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
 
-  # The one check that main's branch rules require. List every other job here, except the deploy.
+  # The one check that main's branch rules require. List every other job here, except the deploy and the release.
   ci:
     needs: [test, discord]
     # Without this, a failed job would skip this one, and GitHub counts a skipped check as passed.
@@ -91,3 +91,25 @@ jobs:
         run: node --test live/deployed.ts
         env:
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.ndjson
+
+  # Tags what went live, once the check of the live connector has passed.
+  release:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # One at a time, so that two releases can't take the same number.
+    concurrency:
+      group: release
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - run: |
+          releases=$(gh api --paginate "repos/{owner}/{repo}/git/matching-refs/tags/v" --jq '.[] | select(.ref | test("^refs/tags/v[0-9]+$")) | "\(.object.sha) \(.ref[11:])"')
+          if grep "^$GITHUB_SHA " <<< "$releases"; then exit; fi
+          last=$(cut -d " " -f 2 <<< "$releases" | sort -n | tail -1)
+          next=v$((last + 1))
+          gh release create "$next" --target "$GITHUB_SHA" --title "$next" --generate-notes --latest ${last:+--notes-start-tag "v$last"}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
