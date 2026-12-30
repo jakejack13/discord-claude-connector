@@ -11,9 +11,12 @@ const jobs = workflow.slice(workflow.indexOf("\njobs:"));
 const ciJob = jobs.slice(jobs.indexOf("\n  ci:"));
 const needed = ciJob.match(/needs: \[(.+)\]/)![1].split(", ");
 
-test("the final CI job covers every other job except the deploy and the release", () => {
+test("the final CI job covers every job that runs before a merge", () => {
   const names = [...jobs.matchAll(/^ {2}([\w-]+):$/gm)].map(([, name]) => name);
-  assert.deepEqual(names.filter((name) => !["ci", "deploy", "release"].includes(name)).sort(), needed.sort());
+  assert.deepEqual(
+    names.filter((name) => !["ci", "staging", "deploy", "release"].includes(name)).sort(),
+    needed.sort(),
+  );
   assert.match(jobs, /\n {2}deploy:\n(?: {4}.*\n)*? {4}needs: ci\n/);
 });
 

@@ -1,8 +1,11 @@
 // Runs the access checks against the real Discord, in a server made for testing. docs/testing.md has the setup.
+// Calls the connector's code directly, or the staging connector over the internet if it was just deployed.
 // CI logs are public, so a failure must never print an ID, a name or a message.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Discord } from "../src/discord.ts";
+import { deployedAddress } from "./address.ts";
+import type { Tools } from "./staging.ts";
 
 const PUBLIC = "general";
 const PRIVATE = "private-test";
@@ -37,18 +40,28 @@ async function withoutDetails<T>(run: () => Promise<T>): Promise<T> {
 const check = (name: string, run: () => Promise<void>) => test(name, () => withoutDetails(run));
 
 /** Uses each tool as one person. */
-function as(viewerId: string, serverId: string) {
-  const discord = new Discord({ token, serverIds: "all", channelIds: "all", viewerId }, patientFetch);
+function use(tools: Tools, serverId: string) {
   return {
-    servers: () => discord.listServers(),
-    channels: () => discord.listChannels(serverId),
-    read: (id: string) => discord.readMessages(id, { limit: 100 }),
-    pins: (id: string) => discord.listPins(id),
-    archived: (id: string) => discord.listArchivedThreads(id),
-    search: (words: string, channelId?: string) => discord.searchMessages(serverId, words, { limit: 25, channelId }),
+    servers: () => tools.listServers(),
+    channels: () => tools.listChannels(serverId),
+    read: (id: string) => tools.readMessages(id, { limit: 100 }),
+    pins: (id: string) => tools.listPins(id),
+    archived: (id: string) => tools.listArchivedThreads(id),
+    search: (words: string, channelId?: string) => tools.searchMessages(serverId, words, { limit: 25, channelId }),
   };
 }
-type Person = ReturnType<typeof as>;
+type Person = ReturnType<typeof use>;
+
+/** The connector's tools, as each of these people sees them. */
+async function openTools(viewerIds: string[]): Promise<Tools[]> {
+  if (process.env.WRANGLER_OUTPUT_FILE_PATH) {
+    const { openStaging } = await import("./staging.ts");
+    return openStaging(deployedAddress(), viewerIds);
+  }
+  return viewerIds.map(
+    (viewerId) => new Discord({ token, serverIds: "all", channelIds: "all", viewerId }, patientFetch),
+  );
+}
 
 function setting(name: string) {
   const value = process.env[name]?.trim();
@@ -129,11 +142,11 @@ const { owner, member, stranger, hidden, open } = await withoutDetails(async () 
   const [{ id }] = servers;
   const { owner_id } = await discordGet<{ owner_id: string }>(`/guilds/${id}`);
   assert.ok(owner_id !== memberId, "TEST_MEMBER_ID is the server's owner. It must be the second account.");
-  const owner = as(owner_id, id);
+  const [owner, member, stranger] = (await openTools([owner_id, memberId, STRANGER])).map((tools) => use(tools, id));
   return {
     owner,
-    member: as(memberId, id),
-    stranger: as(STRANGER, id),
+    member,
+    stranger,
     hidden: await findExamples(owner, PRIVATE),
     open: await findExamples(owner, PUBLIC),
   };
