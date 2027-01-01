@@ -84,6 +84,9 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
+      - name: Turn on the error log, which is still off in the live connector
+        run: |
+          sed -i '/"observability"/,/}/ s/"enabled": false/"enabled": true/' wrangler.jsonc
       - name: Deploy to staging
         run: |
           jq -n '{DISCORD_BOT_TOKEN: env.TEST_BOT_TOKEN, DISCORD_CLIENT_ID: "unused", DISCORD_SERVER_ID: "all", DISCORD_CHANNEL_IDS: "all"}' > "$RUNNER_TEMP/settings.json"
@@ -102,6 +105,13 @@ jobs:
         run: node --test live/privacy.ts
         env:
           TEST_BOT_TOKEN: ${{ secrets.TEST_BOT_TOKEN }}
+          TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/staging.ndjson
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      - name: Check that the error log holds nothing private
+        run: node --test live/logs.ts
+        env:
           TEST_MEMBER_ID: ${{ secrets.TEST_MEMBER_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/staging.ndjson
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,5 +1,5 @@
 // The hosted version. Each person signs in with Discord, and sees only what they can read there themselves.
-// It never logs or stores messages, names or Discord sign-in tokens.
+// It never logs or stores messages, names or Discord sign-in tokens. src/failures.ts has all it can log.
 
 import {
   AuthorizationError,
@@ -11,8 +11,11 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 import type { ExecutionContext, KVNamespace } from "@cloudflare/workers-types";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { Discord, parseIds } from "./discord.ts";
+import { callDiscord, Discord, DiscordError, parseIds } from "./discord.ts";
+import { logOnlyFailures, recordFailure, toolFailure } from "./failures.ts";
 import { createServer } from "./server.ts";
+
+logOnlyFailures();
 
 interface Env {
   DISCORD_BOT_TOKEN: string;
@@ -109,7 +112,7 @@ async function authorize(request: Request, env: Env) {
 /** Returns the ID of the Discord account that signed in. The sign-in token is used once here and not kept. */
 async function getDiscordUserId(code: string, verifier: string, redirectUri: string, env: Env): Promise<string> {
   const signal = AbortSignal.timeout(8_000);
-  const tokenResponse = await fetch("https://discord.com/api/v10/oauth2/token", {
+  const tokenResponse = await callDiscord(fetch, "https://discord.com/api/v10/oauth2/token", {
     method: "POST",
     body: new URLSearchParams({
       client_id: env.DISCORD_CLIENT_ID,
@@ -120,14 +123,14 @@ async function getDiscordUserId(code: string, verifier: string, redirectUri: str
     }),
     signal,
   });
-  if (!tokenResponse.ok) throw new Error(`Discord refused the sign-in (${tokenResponse.status}).`);
+  if (!tokenResponse.ok) throw new DiscordError(tokenResponse.status, "Discord refused the sign-in.");
   const { access_token } = (await tokenResponse.json()) as { access_token: string };
 
-  const userResponse = await fetch("https://discord.com/api/v10/users/@me", {
+  const userResponse = await callDiscord(fetch, "https://discord.com/api/v10/users/@me", {
     headers: { Authorization: `Bearer ${access_token}` },
     signal,
   });
-  if (!userResponse.ok) throw new Error(`Discord did not say who signed in (${userResponse.status}).`);
+  if (!userResponse.ok) throw new DiscordError(userResponse.status, "Discord did not say who signed in.");
   const { id } = (await userResponse.json()) as { id: string };
   if (!/^\d{17,20}$/.test(id)) throw new Error("Discord returned an unexpected account ID.");
   return id;
@@ -166,8 +169,7 @@ async function signIn(request: Request, env: Env): Promise<Response> {
       return error.redirectTo ? Response.redirect(error.redirectTo, 302) : text(error.description, 400);
     }
     if (error instanceof CimdFetchError) return text("This app could not be verified.", 400);
-    // These messages hold status codes, not personal details.
-    console.error("Sign-in failed:", error instanceof Error ? error.message : "unknown error");
+    recordFailure(error instanceof DiscordError && error.isTemporary ? "Discord unavailable" : "Sign-in failed");
     return text("Sign-in failed. Go back to Claude and try connecting again.", 502);
   }
 }
@@ -180,16 +182,16 @@ function handleMcp(request: Request, env: Env, userId: string) {
     channelIds: parseIds(env.DISCORD_CHANNEL_IDS),
     viewerId: userId,
   });
-  return createMcpHandler(() => createServer(discord)).fetch(request);
+  return createMcpHandler(() => createServer(discord, (error) => recordFailure(toolFailure(error)))).fetch(request);
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     const missing = SETTINGS.filter((name) => !env[name]?.trim());
     if (missing.length > 0) return text(`Not set up yet. Missing: ${missing.join(", ")}`, 503);
 
     const { origin } = new URL(request.url);
-    return new OAuthProvider<Env>({
+    const provider = new OAuthProvider<Env>({
       apiRoute: "/mcp",
       apiHandler: {
         fetch: (request: Request, env: Env, ctx: ExecutionContext) =>
@@ -202,6 +204,13 @@ export default {
       clientIdMetadataDocumentEnabled: true,
       refreshTokenTTL: SIGNED_IN_FOR,
       refreshTokenIdleTTL: SIGNED_IN_FOR,
-    }).fetch(request, env, ctx);
+    });
+    try {
+      return await provider.fetch(request, env, ctx);
+    } catch {
+      // Cloudflare would log the error's own text.
+      recordFailure("Unexpected error");
+      return text("Something went wrong. Try again shortly.", 500);
+    }
   },
 };

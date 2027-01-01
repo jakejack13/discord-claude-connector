@@ -23,10 +23,10 @@ GitHub turns off the daily run after 60 days without any activity in the reposit
 
 ## Test in staging
 
-Each merge is also deployed to a staging connector, which uses the test bot and has a Cloudflare account of its own. The same access checks then run through it over the internet. Each run makes sign-ins that last an hour for the two people above and a stranger, so nobody signs in with Discord. Production doesn't wait for staging yet.
+Each merge is also deployed to a staging connector, which uses the test bot and has a Cloudflare account of its own. The same access checks then run through it over the internet. Each run makes sign-ins that last an hour for the two people above and a stranger, so nobody signs in with Discord. Then it causes an error, and checks that Cloudflare's log holds only the kind of error, with no IP address, account ID or part of the request. Production doesn't wait for staging yet.
 
 Use a separate Cloudflare account, because the tests need a token that can change every sign-in in its account.
 
 1. In the Cloudflare dashboard, open the account switcher and create another free account. Open **Workers & Pages** there once, and pick a `workers.dev` subdomain if it asks. The name shows up in public logs.
-2. In that account, create an account API token that can edit **Workers Scripts** and **Workers KV Storage**.
+2. In that account, create an account API token that can edit **Workers Scripts**, **Workers KV Storage** and **Workers Observability**.
 3. In the GitHub repository, create an environment named `staging`, limited to `main`. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for that account as environment secrets.
