@@ -44,6 +44,15 @@ A deploy that passes this check becomes a numbered release (`v1`, `v2` and so on
 
 If you'd rather approve each deploy, turn on **Required reviewers** in the `production` environment, add yourself, leave **Prevent self-review** off, and turn off **Allow administrators to bypass configured protection rules**. Each deploy then waits on the **Actions** tab until you choose **Review deployments** and approve it. If another merge lands first, only the newest one waits.
 
+## Get an email when it's down
+
+GitHub can check the live connector every hour: that it answers, and that it refuses anyone who isn't signed in. It can't tell whether the bot's token still works.
+
+1. In the GitHub repository, open **Settings > Secrets and variables > Actions**. On the **Variables** tab, add a repository variable named `LIVE_ADDRESS` with the connector's address, without `/mcp`. Until you do, every check fails.
+2. In your [GitHub notification settings](https://github.com/settings/notifications), under **System > Actions**, choose **Email** and **Only notify for failed workflows**.
+
+GitHub emails whoever last changed the schedule in `hourly.yml`, once for each failed check. It can start a check hours late when it's busy, and it turns the checks off after 60 days without any activity in the repository. You can turn them back on from the **Actions** tab.
+
 ## Add another server
 
 Tell its members first, then add the bot, with the link from [step 2 of the bot setup](../README.md#2-add-it-to-your-server). With both settings on `all`, that turns the server on straight away, along with every channel the bot can see, including new ones. To keep a channel out, deny the bot **View Channel** in that channel's permissions. Private channels stay out until someone adds the bot to them.
