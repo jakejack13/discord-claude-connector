@@ -195,39 +195,38 @@ test("keeps the account ID for 30 days, and nothing else about the person or wha
 
 test("logs one fixed phrase for each failure, and nothing when someone is refused", async () => {
   const { access_token } = await signIn(MEMBER);
-  const logged = async (run: () => Promise<unknown>) => {
-    local.logs.length = 0;
-    await run();
-    return [...local.logs];
-  };
-  const withStatus = (status: number) =>
-    logged(async () => {
-      outage = status;
-      try {
-        assert.equal((await callTool(access_token, "list_servers")).isError, true);
-      } finally {
-        outage = 0;
-      }
-    });
-  assert.deepEqual(await withStatus(401), ["Bot token rejected"]);
-  assert.deepEqual(await withStatus(429), ["Discord unavailable"]);
-  assert.deepEqual(await withStatus(500), ["Discord unavailable"]);
-  assert.deepEqual(await withStatus(400), ["Unexpected error"]);
-  // An answer that can't be read, which the error's own text would quote.
-  assert.deepEqual(await withStatus(200), ["Unexpected error"]);
+  // The last answer can't be read, and the error's own text would quote it.
+  for (const status of [401, 429, 500, 400, 200]) {
+    outage = status;
+    try {
+      assert.equal((await callTool(access_token, "list_servers")).isError, true);
+    } finally {
+      outage = 0;
+    }
+  }
 
   const { state, cookie } = await approve();
-  const wrongForm = { method: "POST", headers: { "content-type": "text/plain" }, body: "private words" };
-  assert.deepEqual(await logged(() => send("/authorize", wrongForm)), ["Sign-in failed"]);
-  const refusals = async () => {
-    await callTool(access_token, "read_messages", { channel_id: STAFF });
-    await callTool(access_token, "read_messages", { channel_id: OPEN, before: "private words" });
-    await callTool("made-up", "list_servers").catch(() => {});
-    await send(`/callback?${new URLSearchParams({ error: "access_denied", state })}`, { headers: { cookie } });
-    await send("/authorize?client_id=private-words");
-    await send("/token", { method: "POST", body: "private words" });
-  };
-  assert.deepEqual(await logged(refusals), []);
+  await callTool(access_token, "read_messages", { channel_id: STAFF });
+  await callTool(access_token, "read_messages", { channel_id: OPEN, before: "private words" });
+  await send("/mcp", { method: "POST", headers: { authorization: "Bearer made-up" } });
+  await send(`/callback?${new URLSearchParams({ error: "access_denied", state })}`, { headers: { cookie } });
+  await send("/authorize?client_id=private-words");
+  await send("/token", { method: "POST", body: "private words" });
+
+  await send("/authorize", { method: "POST", headers: { "content-type": "text/plain" }, body: "private words" });
+  // Logs arrive in order, but a moment after the answer. Once the last one is here, so is anything before it.
+  for (let waited = 0; !local.logs.includes("Sign-in failed") && waited < 100; waited++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  // Every log since this file's first test, so the tests above logged nothing either.
+  assert.deepEqual(local.logs, [
+    "Bot token rejected",
+    "Discord unavailable",
+    "Discord unavailable",
+    "Unexpected error",
+    "Unexpected error",
+    "Sign-in failed",
+  ]);
 });
 
 test("does nothing until every setting is filled in", async () => {
