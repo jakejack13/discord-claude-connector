@@ -1,4 +1,5 @@
-// Checks a connector after a deploy, live or staging: it answers, and it refuses anyone who isn't signed in.
+// Checks a connector after a deploy, live or staging, and the live one every hour: it answers, and it refuses anyone who
+// isn't signed in.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deployedAddress } from "./address.ts";

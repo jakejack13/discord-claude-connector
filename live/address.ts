@@ -1,11 +1,12 @@
-// Finds out where a deploy put the connector.
+// Finds out where the connector is.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-/** Wrangler writes what it deployed to this file, one JSON object per line. */
+/** LIVE_ADDRESS if it is given. After a deploy, Wrangler says instead: it writes one JSON object per line to a file. */
 export function deployedAddress(): string {
-  const output = process.env.WRANGLER_OUTPUT_FILE_PATH;
-  assert.ok(output, "WRANGLER_OUTPUT_FILE_PATH is not set.");
+  const { LIVE_ADDRESS, WRANGLER_OUTPUT_FILE_PATH: output } = process.env;
+  if (LIVE_ADDRESS) return LIVE_ADDRESS;
+  assert.ok(output, "Neither LIVE_ADDRESS nor WRANGLER_OUTPUT_FILE_PATH is set.");
   const deploy = readFileSync(output, "utf8")
     .trim()
     .split("\n")
