@@ -1,6 +1,5 @@
 // Runs the staging tools against a local copy of the connector, with Cloudflare's API simulated.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -103,15 +102,12 @@ test("the log check refuses other words, and anything about a request", () => {
   assert.throws(() => checkRecords([record("Sign-in failed", { url: `/?id=${MEMBER}` })], secrets), /a person/);
 });
 
-test("only staging keeps an error log, without request details", () => {
-  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-  const settings = (text: string) => JSON.parse(text.replace(/^ *\/\/.*$/gm, "")).observability;
-  const live = read("../wrangler.jsonc");
-  const command = read("../.github/workflows/ci.yml").match(
-    /- name: Turn on the error log.*\n +run: \|\n +(.+) wrangler/,
-  )![1];
-  const staging = spawnSync("bash", ["-c", command.replace("sed -i", "sed")], { input: live, encoding: "utf8" }).stdout;
-  const safe = { redact_query_string: true, logs: { invocation_logs: false }, traces: { enabled: false } };
-  assert.deepEqual(settings(live), { enabled: false, ...safe });
-  assert.deepEqual(settings(staging), { enabled: true, ...safe });
+test("the error log is on, without request headers, query strings or traces", () => {
+  const settings = readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8").replace(/^ *\/\/.*$/gm, "");
+  assert.deepEqual(JSON.parse(settings).observability, {
+    enabled: true,
+    redact_query_string: true,
+    logs: { invocation_logs: false },
+    traces: { enabled: false },
+  });
 });

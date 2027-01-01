@@ -1,6 +1,6 @@
 # Privacy
 
-Last updated: 24 December 2026
+Last updated: 1 January 2027
 
 This covers the hosted version of the Discord Claude connector. Whoever deploys a copy is responsible for it. For questions or a deletion request, contact the person who added the bot to your server.
 
@@ -21,6 +21,7 @@ People with access to a channel can use Claude to read messages that others wrot
 ## What it keeps
 
 - Your Discord account ID, stored with your sign-in so it knows whose access to check. It is removed after 30 days without use.
+- A record of errors, for up to seven days. It holds the kind of error, when it happened, and technical details of the request, such as its number and which part of the connector it reached. It doesn't hold who was using the connector, their IP address or what they asked for.
 - No messages, names, server or channel names or Discord sign-in tokens, in storage or in logs.
 
 ## Your choices

@@ -6,9 +6,9 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": true,
   "preview_urls": false,
-  // Off in the live connector for now. CI turns it on in staging, to test what Cloudflare keeps.
+  // Keeps the failures in src/failures.ts for seven days. After each merge, CI checks in staging what Cloudflare keeps.
   "observability": {
-    "enabled": false,
+    "enabled": true,
     "redact_query_string": true,
     // An invocation log would hold each request's headers, which include IP addresses.
     "logs": { "invocation_logs": false },
