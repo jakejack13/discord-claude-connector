@@ -58,8 +58,12 @@ const discordApi: Record<string, unknown> = {
   ],
 };
 
+/** When set, Discord answers the bot with this status. */
+let outage = 0;
+
 /** Answers the bot, and nobody else. */
 function discord(path: string, request: Request) {
+  if (outage) return new Response("private words", { status: outage });
   if (request.headers.get("authorization") !== "Bot bot-token") return new Response(null, { status: 401 });
   return discordApi[path] ? Response.json(discordApi[path]) : new Response(null, { status: 404 });
 }
@@ -187,6 +191,43 @@ test("keeps the account ID for 30 days, and nothing else about the person or wha
   assert.ok(withAccount.length > 0);
   const limit = Date.now() / 1000 + 30 * 24 * 60 * 60 + 60;
   assert.ok(withAccount.every(({ expiration }) => expiration && expiration <= limit));
+});
+
+test("logs one fixed phrase for each failure, and nothing when someone is refused", async () => {
+  const { access_token } = await signIn(MEMBER);
+  const logged = async (run: () => Promise<unknown>) => {
+    local.logs.length = 0;
+    await run();
+    return [...local.logs];
+  };
+  const withStatus = (status: number) =>
+    logged(async () => {
+      outage = status;
+      try {
+        assert.equal((await callTool(access_token, "list_servers")).isError, true);
+      } finally {
+        outage = 0;
+      }
+    });
+  assert.deepEqual(await withStatus(401), ["Bot token rejected"]);
+  assert.deepEqual(await withStatus(429), ["Discord unavailable"]);
+  assert.deepEqual(await withStatus(500), ["Discord unavailable"]);
+  assert.deepEqual(await withStatus(400), ["Unexpected error"]);
+  // An answer that can't be read, which the error's own text would quote.
+  assert.deepEqual(await withStatus(200), ["Unexpected error"]);
+
+  const { state, cookie } = await approve();
+  const wrongForm = { method: "POST", headers: { "content-type": "text/plain" }, body: "private words" };
+  assert.deepEqual(await logged(() => send("/authorize", wrongForm)), ["Sign-in failed"]);
+  const refusals = async () => {
+    await callTool(access_token, "read_messages", { channel_id: STAFF });
+    await callTool(access_token, "read_messages", { channel_id: OPEN, before: "private words" });
+    await callTool("made-up", "list_servers").catch(() => {});
+    await send(`/callback?${new URLSearchParams({ error: "access_denied", state })}`, { headers: { cookie } });
+    await send("/authorize?client_id=private-words");
+    await send("/token", { method: "POST", body: "private words" });
+  };
+  assert.deepEqual(await logged(refusals), []);
 });
 
 test("does nothing until every setting is filled in", async () => {

@@ -2,6 +2,7 @@
 // connector makes a sign-in for that person, and its record is copied into staging's storage. It lasts an hour.
 import assert from "node:assert/strict";
 import type { Discord } from "../src/discord.ts";
+import { FAILURES } from "../src/failures.ts";
 import { build, removeBuild, startLocal } from "./local.ts";
 
 /** What each tool returns, by the name of the method behind it. */
@@ -20,6 +21,35 @@ async function cloudflare<T>(path: string, init?: RequestInit): Promise<T> {
   });
   assert.ok(response.ok, `Cloudflare returned an error (${response.status}).`);
   return ((await response.json()) as { result: T }).result;
+}
+
+interface LogRecord {
+  $metadata: { message?: string };
+}
+
+/** Everything in staging's logs since this time. */
+export async function readRecords(from: number): Promise<LogRecord[]> {
+  const { events } = await cloudflare<{ events?: { events?: LogRecord[] } }>("/workers/observability/telemetry/query", {
+    method: "POST",
+    body: JSON.stringify({
+      queryId: "staging-logs",
+      timeframe: { from, to: Date.now() },
+      view: "events",
+      limit: 100,
+      dry: true,
+      parameters: {},
+    }),
+  });
+  return events?.events ?? [];
+}
+
+/** Refuses a record that isn't one of the connector's phrases, or that holds any of these values. */
+export function checkRecords(records: LogRecord[], secrets: string[]) {
+  for (const record of records) {
+    assert.ok((record.$metadata.message ?? "") in FAILURES, "The logs hold something other than a fixed phrase.");
+    const text = JSON.stringify(record);
+    assert.ok(!secrets.some((secret) => text.includes(secret)), "The logs hold something about a request or a person.");
+  }
 }
 
 const callTool = (address: string, token: string, name: string, args: object) =>

@@ -8,7 +8,16 @@ const json = (value: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }],
 });
 
-export function createServer(discord: Discord): McpServer {
+/** onError gets every error a tool throws. Claude gets it too, as the tool's answer. */
+export function createServer(discord: Discord, onError: (error: unknown) => void = () => {}): McpServer {
+  const answer = async (result: Promise<unknown>) => {
+    try {
+      return json(await result);
+    } catch (error) {
+      onError(error);
+      throw error;
+    }
+  };
   const server = new McpServer(
     { name: "discord", version: "0.1.0" },
     {
@@ -30,7 +39,7 @@ export function createServer(discord: Discord): McpServer {
       inputSchema: z.object({}),
       annotations: readOnly,
     },
-    async () => json(await discord.listServers()),
+    async () => answer(discord.listServers()),
   );
 
   server.registerTool(
@@ -44,7 +53,7 @@ export function createServer(discord: Discord): McpServer {
       inputSchema: z.object({ server_id: id.describe("From list_servers") }),
       annotations: readOnly,
     },
-    async ({ server_id }) => json(await discord.listChannels(server_id)),
+    async ({ server_id }) => answer(discord.listChannels(server_id)),
   );
 
   server.registerTool(
@@ -61,7 +70,7 @@ export function createServer(discord: Discord): McpServer {
       }),
       annotations: readOnly,
     },
-    async ({ channel_id, before }) => json(await discord.listArchivedThreads(channel_id, before)),
+    async ({ channel_id, before }) => answer(discord.listArchivedThreads(channel_id, before)),
   );
 
   server.registerTool(
@@ -78,7 +87,7 @@ export function createServer(discord: Discord): McpServer {
       }),
       annotations: readOnly,
     },
-    async ({ channel_id, before }) => json(await discord.listPins(channel_id, before)),
+    async ({ channel_id, before }) => answer(discord.listPins(channel_id, before)),
   );
 
   const position = z.string().optional();
@@ -100,7 +109,7 @@ export function createServer(discord: Discord): McpServer {
       }),
       annotations: readOnly,
     },
-    async ({ channel_id, ...options }) => json(await discord.readMessages(channel_id, options)),
+    async ({ channel_id, ...options }) => answer(discord.readMessages(channel_id, options)),
   );
 
   server.registerTool(
@@ -123,7 +132,7 @@ export function createServer(discord: Discord): McpServer {
       annotations: readOnly,
     },
     async ({ server_id, query, channel_id, ...options }) =>
-      json(await discord.searchMessages(server_id, query, { channelId: channel_id, ...options })),
+      answer(discord.searchMessages(server_id, query, { channelId: channel_id, ...options })),
   );
 
   return server;

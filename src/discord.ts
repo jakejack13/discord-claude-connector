@@ -142,7 +142,7 @@ export function toMessageId(value: string): string {
   if (/^\d{17,20}$/.test(value)) return value;
   const time = Date.parse(value);
   if (Number.isNaN(time) || BigInt(time) < DISCORD_EPOCH) {
-    throw new Error(`"${value}" is not a message ID or an ISO 8601 time.`);
+    throw new Refusal(`"${value}" is not a message ID or an ISO 8601 time.`);
   }
   return String((BigInt(time) - DISCORD_EPOCH) << 22n);
 }
@@ -206,13 +206,29 @@ function formatMessage(message: Message, { serverId, channelName, roleName }: Na
   };
 }
 
-class DiscordError extends Error {
+/** An answer that someone can expect, such as asking for a channel they can't read. Nothing is wrong. */
+export class Refusal extends Error {}
+
+/** Discord gave an error, or no answer, which counts as 503. */
+export class DiscordError extends Error {
   readonly status: number;
 
   constructor(status: number, message: string) {
     super(message);
     this.status = status;
   }
+
+  /** Discord is down or limiting requests, which usually passes. */
+  get isTemporary() {
+    return this.status === 429 || this.status >= 500;
+  }
+}
+
+/** Calls Discord, and turns a failed connection or a timeout into a DiscordError. */
+export function callDiscord(fetchImpl: typeof fetch, url: string, init: RequestInit): Promise<Response> {
+  return fetchImpl(url, init).catch(() => {
+    throw new DiscordError(503, "Discord did not answer. Try again shortly.");
+  });
 }
 
 /** Turns "forbidden" and "not found" into undefined. Other errors still stop the request. */
@@ -244,7 +260,7 @@ export class Discord {
   async listChannels(serverId: string) {
     const access = await this.#getAccess(serverId);
     // The same error whether the server isn't connected or the person isn't in it.
-    if (!access) throw new Error(NO_SERVER);
+    if (!access) throw new Refusal(NO_SERVER);
 
     const { threads } = await this.#get<{ threads: Channel[] }>(`/guilds/${serverId}/threads/active`);
     const names = new Map(access.channels.map((channel) => [channel.id, channel.name]));
@@ -262,7 +278,7 @@ export class Discord {
   /** Public threads and forum posts that Discord has archived, most recently archived first. */
   async listArchivedThreads(channelId: string, before?: string) {
     const { channel, access } = await this.#openChannel(channelId);
-    if (!THREAD_PARENT_TYPES.includes(channel.type)) throw new Error("That channel can't have threads.");
+    if (!THREAD_PARENT_TYPES.includes(channel.type)) throw new Refusal("That channel can't have threads.");
     const query = new URLSearchParams({ limit: "50" });
     if (before) query.set("before", before);
     const { threads, has_more } = await this.#get<{ threads: Channel[]; has_more: boolean }>(
@@ -279,14 +295,16 @@ export class Discord {
 
   /** Returns messages oldest first. */
   async readMessages(channelId: string, { limit, before, after }: ReadOptions) {
-    if (before && after) throw new Error("Use before or after, not both.");
+    if (before && after) throw new Refusal("Use before or after, not both.");
     const query = new URLSearchParams({ limit: String(limit) });
     if (before) query.set("before", toMessageId(before));
     if (after) query.set("after", toMessageId(after));
 
     const { channel, access } = await this.#openChannel(channelId);
     if (FORUM_TYPES.includes(channel.type)) {
-      throw new Error("A forum has posts instead of messages. Find them with list_channels and list_archived_threads.");
+      throw new Refusal(
+        "A forum has posts instead of messages. Find them with list_channels and list_archived_threads.",
+      );
     }
     const messages = await this.#get<Message[]>(`/channels/${channelId}/messages?${query}`);
     return {
@@ -319,9 +337,9 @@ export class Discord {
    */
   async searchMessages(serverId: string, content: string, { channelId, limit, before, after }: SearchOptions) {
     const opened = channelId ? await this.#openChannel(channelId) : undefined;
-    if (opened && opened.channel.guild_id !== serverId) throw new Error(NO_CHANNEL);
+    if (opened && opened.channel.guild_id !== serverId) throw new Refusal(NO_CHANNEL);
     const access = opened?.access ?? (await this.#getAccess(serverId));
-    if (!access) throw new Error(NO_SERVER);
+    if (!access) throw new Refusal(NO_SERVER);
 
     const canRead = (channel: Channel) =>
       channel.type in CHANNEL_TYPES && this.#isAllowed(channel) && access.canRead(channel);
@@ -364,7 +382,7 @@ export class Discord {
     const access = channel?.guild_id && this.#isAllowed(channel) ? await this.#getAccess(channel.guild_id) : undefined;
     // One error for every refusal, so it doesn't reveal whether a hidden channel exists.
     if (!channel || !access?.canRead(channel)) {
-      throw new Error(NO_CHANNEL);
+      throw new Refusal(NO_CHANNEL);
     }
     return { channel, access };
   }
@@ -413,7 +431,7 @@ export class Discord {
   }
 
   async #get<T>(path: string, retry = true): Promise<T> {
-    const response = await this.#fetch(API + path, {
+    const response = await callDiscord(this.#fetch, API + path, {
       headers: { Authorization: `Bot ${this.#config.token}` },
       signal: AbortSignal.timeout(15_000),
     });
@@ -429,11 +447,8 @@ export class Discord {
         await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
         return this.#get<T>(path, false);
       }
-      throw new Error(
-        indexing
-          ? "Discord is still preparing this server for searching. Try again in a minute."
-          : "Discord is rate limiting the bot. Try again shortly.",
-      );
+      if (indexing) throw new Refusal("Discord is still preparing this server for searching. Try again in a minute.");
+      throw new DiscordError(response.status, "Discord is rate limiting the bot. Try again shortly.");
     }
     if (response.status === 401) throw new DiscordError(response.status, "Discord rejected the bot token.");
     if (response.status === 403)
