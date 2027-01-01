@@ -44,6 +44,12 @@ A deploy that passes this check becomes a numbered release (`v1`, `v2` and so on
 
 If you'd rather approve each deploy, turn on **Required reviewers** in the `production` environment, add yourself, leave **Prevent self-review** off, and turn off **Allow administrators to bypass configured protection rules**. Each deploy then waits on the **Actions** tab until you choose **Review deployments** and approve it. If another merge lands first, only the newest one waits.
 
+## See what went wrong
+
+When something fails, the connector logs one of the phrases in `src/failures.ts`, such as "Bot token rejected", and nothing about who was using it. To read them, open the connector in the Cloudflare dashboard and choose **Observability**. Cloudflare deletes them after seven days.
+
+Keep the log settings in `wrangler.jsonc` as they are. Cloudflare's other logs would hold IP addresses.
+
 ## Get an email when it's down
 
 GitHub can check the live connector every hour: that it answers, and that it refuses anyone who isn't signed in. It can't tell whether the bot's token still works.

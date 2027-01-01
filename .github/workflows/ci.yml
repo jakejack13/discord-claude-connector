@@ -84,9 +84,6 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
-      - name: Turn on the error log, which is still off in the live connector
-        run: |
-          sed -i '/"observability"/,/}/ s/"enabled": false/"enabled": true/' wrangler.jsonc
       - name: Deploy to staging
         run: |
           jq -n '{DISCORD_BOT_TOKEN: env.TEST_BOT_TOKEN, DISCORD_CLIENT_ID: "unused", DISCORD_SERVER_ID: "all", DISCORD_CHANNEL_IDS: "all"}' > "$RUNNER_TEMP/settings.json"
